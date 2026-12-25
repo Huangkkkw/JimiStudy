@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./web/public/logo.svg" alt="基米伴学 JimiStudy Logo" width="84" height="84" />
+  <img src="./web/public/icon.png" alt="基米伴学 JimiStudy Logo" width="112" height="112" />
   <h1>基米伴学 · JimiStudy</h1>
   <p><strong>本地优先的 AI 课件伴学工作台（PPTX / PDF）</strong><br />以「课程 → 章节 PPT → 逐页问答卡片 + 框选图钉」为锚点，彻底打通看课件、问 AI 与考前复习。</p>
 
@@ -108,7 +108,7 @@
 2. 直接双击根目录下的 **`启动StudyHelper.vbs`**（或 `启动StudyHelper.bat`）：
    - 首次运行会自动执行依赖安装与前后端构建；
    - 启动后**后台静默运行（无丑陋 CMD 黑框）**，并优先调用 Google Chrome 打开 `http://127.0.0.1:3456`；
-   - 推荐右键 `scripts/start-silent.vbs` →「发送到 → 桌面快捷方式」并自定义图标，即可一键从桌面启动。
+   - 推荐右键 `scripts/start-silent.vbs` →「发送到 → 桌面快捷方式」，右键快捷方式「属性 → 更改图标」选用自带的 `assets/app.ico`，即可一键从桌面启动。
 3. 安全关闭服务：点击网页右上角 **电源退出按钮**，或双击 **`停止StudyHelper.bat`**。
 
 ### macOS / Linux / 通用命令行启动
@@ -177,17 +177,16 @@ npm run dev
 JimiStudy/
 ├── server/src/          # 本地 Express 后端、PPTX/PDF 转换器、OpenAI 兼容流式代理与本地存储
 ├── shared/              # 前后端共享 TypeScript 类型与中英文智能章节号排序算法
+├── assets/app.ico       # Windows 桌面快捷方式透明背景图标
 ├── web/
-│   ├── public/logo.svg  # 默认开源矢量图标（支持本地放置 web/public/icon.png 自动覆盖）
+│   ├── public/icon.png  # 应用透明背景主图标
 │   └── src/
-│       ├── components/  # 书架、学习工作台、PDF 交互画布、问答笔记卡、纯笔记中心、设置弹窗
+│       ├── components/  # 书架、学习工作台、PDF 交互画布、页面批注层、问答笔记卡、纯笔记中心
 │       └── lib/         # HTML/KaTeX 剪贴板解析引擎、PDF 高清渲染与截图工具、API 客户端
 ├── scripts/             # Windows 静默无黑框启动 / 停止脚本
 ├── docs/images/         # README 功能演示截图（全部基于合成示例课件生成）
 └── data/                # 运行后自动生成的本地学习数据（不纳入 Git 版本控制）
 ```
-
-> **个性化图标小提示**：如果你想替换成自己的本地软件图标，只需将透明 PNG 放到 `web/public/icon.png`（已在 `.gitignore` 中忽略，不会误提交到仓库）并重新运行 `npm run build` 即可自动生效；未放置时自动使用内置 `logo.svg`。
 
 ---
 

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="./web/public/logo.svg" alt="JimiStudy Logo" width="84" height="84" />
+  <img src="./web/public/icon.png" alt="JimiStudy Logo" width="112" height="112" />
   <h1>JimiStudy · 基米伴学</h1>
   <p><strong>Local-First AI Slide Study Workbench (PPTX / PDF)</strong><br />Anchor every slide to its own Q&amp;A note cards and region pins — bridging slides, AI conversations, and exam review in one workspace.</p>
 
@@ -106,7 +106,7 @@ When you want to review notes without flipping through slides, open **Pure Notes
 2. Double-click **`启动StudyHelper.vbs`** (or `启动StudyHelper.bat`) in the project root:
    - Automatically installs dependencies and builds on first launch;
    - Starts the local Node.js backend **silently in the background (no CMD black window)** and opens `http://127.0.0.1:3456` in Google Chrome;
-   - Tip: Create a Desktop shortcut to `scripts/start-silent.vbs` with your favorite `.ico` for instant one-click launching.
+   - Tip: Create a Desktop shortcut to `scripts/start-silent.vbs` and set its icon to the included `assets/app.ico` for instant one-click launching.
 3. To stop the background server cleanly, click the **Power button** in the top-right corner of the web UI, or double-click **`停止StudyHelper.bat`**.
 
 ### macOS / Linux / CLI Launch
@@ -175,17 +175,16 @@ npm run dev
 JimiStudy/
 ├── server/src/          # Local Express API, PPTX-to-PDF converter, streaming LLM proxy & atomic storage
 ├── shared/              # Shared TypeScript types & smart Chinese/English chapter sorting
+├── assets/app.ico       # Windows desktop shortcut transparent icon
 ├── web/
-│   ├── public/logo.svg  # Default vector icon (drop web/public/icon.png locally to customize)
+│   ├── public/icon.png  # App transparent icon
 │   └── src/
-│       ├── components/  # Library, Study Workspace, Slide Canvas, Q&A Cards, Pure Notes Hub, Settings
+│       ├── components/  # Library, Study Workspace, Slide Canvas, Slide Overlays, Q&A Cards, Notes Hub
 │       └── lib/         # HTML/KaTeX clipboard parser, HiDPI PDF renderer & cropper, API client
 ├── scripts/             # Windows silent no-console launcher / stopper scripts
 ├── docs/images/         # Showcase screenshots generated exclusively from synthetic demo decks
 └── data/                # Local user study data created at runtime (excluded from Git)
 ```
-
-> **Custom Local Icon Tip**: Place any transparent PNG at `web/public/icon.png` (already ignored by `.gitignore`) and run `npm run build` to use your own custom app icon locally while falling back cleanly to `logo.svg` for fresh clones.
 
 ---
 

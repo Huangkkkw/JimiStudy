@@ -7,6 +7,3 @@ data/
 Thumbs.db
 *.log
 *.tmp
-# Personal custom local icon (fallback /logo.svg is used by default)
-web/public/icon.png
-assets/app.ico
