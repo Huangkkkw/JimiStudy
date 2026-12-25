@@ -84,7 +84,7 @@ export const App: React.FC = () => {
     return (
       <div className="flex h-full items-center justify-center bg-[#f6f5f1] text-stone-500 dark:bg-[#111318] dark:text-slate-400">
         <Loader2 className="mr-2 h-5 w-5 animate-spin text-indigo-600" />
-        正在启动 StudyHelper...
+        正在启动 基米伴学...
       </div>
     );
   }

@@ -1,7 +1,12 @@
 {
-  "name": "study-helper",
+  "name": "jimi-study",
   "version": "1.0.0",
-  "description": "Local-first AI slide study workbench (PPTX/PDF) with per-slide Q&A note cards, region pins, zero-API Web AI companion mode, and classified Markdown/PDF export.",
+  "description": "基米伴学 (JimiStudy) — Local-first AI slide study workbench (PPTX/PDF) with per-slide Q&A note cards, region pins, zero-API Web AI companion mode, and classified Markdown/PDF export.",
+  "homepage": "https://github.com/Huangkkkw/JimiStudy",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Huangkkkw/JimiStudy.git"
+  },
   "license": "MIT",
   "private": true,
   "type": "module",

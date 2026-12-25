@@ -470,6 +470,52 @@ export function reorderCourseDecks(courseId: string, deckIds: string[]): DeckMet
   return updated;
 }
 
+export function reorderDecks(deckIds: string[]): DeckMeta[] {
+  const updated: DeckMeta[] = [];
+  deckIds.forEach((deckId, idx) => {
+    const meta = getDeckMeta(deckId);
+    if (!meta) return;
+    meta.chapterOrder = idx + 1;
+    saveDeckMeta(meta);
+    updated.push(meta);
+  });
+  return updated;
+}
+
+export function insertDeckIntoSortedOrder(deckId: string, courseId: string | null): number {
+  const target = getDeckMeta(deckId);
+  if (!target) return 1;
+
+  const courses = new Set(listCourses().map((c) => c.id));
+  const normalizeCourse = (cid: string | null | undefined) =>
+    cid && courses.has(cid) ? cid : null;
+  const targetCourse = normalizeCourse(courseId);
+
+  const siblings = listDecks()
+    .filter((d) => d.id !== deckId && normalizeCourse(d.courseId) === targetCourse)
+    .sort((a, b) => {
+      const oa = typeof a.chapterOrder === 'number' ? a.chapterOrder : Number.MAX_SAFE_INTEGER;
+      const ob = typeof b.chapterOrder === 'number' ? b.chapterOrder : Number.MAX_SAFE_INTEGER;
+      if (oa !== ob) return oa - ob;
+      return compareChapterTitles(a.title, b.title);
+    });
+
+  let insertAt = siblings.findIndex((s) => compareChapterTitles(target.title, s.title) < 0);
+  if (insertAt < 0) insertAt = siblings.length;
+
+  const ordered = [...siblings];
+  ordered.splice(insertAt, 0, target);
+  ordered.forEach((d, idx) => {
+    const meta = d.id === target.id ? target : getDeckMeta(d.id);
+    if (!meta) return;
+    if (meta.chapterOrder !== idx + 1) {
+      meta.chapterOrder = idx + 1;
+      saveDeckMeta(meta);
+    }
+  });
+  return insertAt + 1;
+}
+
 export function getNextChapterOrder(courseId: string): number {
   const decks = listDecks().filter((d) => d.courseId === courseId);
   const maxOrder = decks.reduce((max, d) => Math.max(max, d.chapterOrder || 0), 0);

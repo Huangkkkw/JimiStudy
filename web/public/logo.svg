@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="6" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4f46e5" />
+      <stop offset="55%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#8b5cf6" />
+    </linearGradient>
+    <linearGradient id="spark" x1="40" y1="10" x2="54" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="100%" stop-color="#facc15" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#bg)" />
+  <!-- Open book / slide -->
+  <path
+    d="M15 24.5C15 22.8431 16.3431 21.5 18 21.5H26.5C29.5376 21.5 32 23.9624 32 27V44.5C32 42.8431 30.6569 41.5 29 41.5H18C16.3431 41.5 15 40.1569 15 38.5V24.5Z"
+    fill="#ffffff"
+    fill-opacity="0.95"
+  />
+  <path
+    d="M49 24.5C49 22.8431 47.6569 21.5 46 21.5H37.5C34.4624 21.5 32 23.9624 32 27V44.5C32 42.8431 33.3431 41.5 35 41.5H46C47.6569 41.5 49 40.1569 49 38.5V24.5Z"
+    fill="#e0e7ff"
+  />
+  <!-- Slide lines on left page -->
+  <rect x="19" y="27" width="9" height="2.4" rx="1.2" fill="#6366f1" />
+  <rect x="19" y="32" width="7" height="2" rx="1" fill="#a5b4fc" />
+  <rect x="19" y="36" width="8.5" height="2" rx="1" fill="#a5b4fc" />
+  <!-- Q&A card bars on right page -->
+  <rect x="36" y="27" width="9" height="2.4" rx="1.2" fill="#4f46e5" />
+  <rect x="36" y="32" width="9" height="2" rx="1" fill="#818cf8" />
+  <rect x="36" y="36" width="6.5" height="2" rx="1" fill="#818cf8" />
+  <!-- AI Sparkle badge -->
+  <path
+    d="M47 10L48.7 14.3L53 16L48.7 17.7L47 22L45.3 17.7L41 16L45.3 14.3L47 10Z"
+    fill="url(#spark)"
+  />
+</svg>

@@ -100,6 +100,15 @@ export const api = {
     return data.decks;
   },
 
+  async reorderDecks(deckIds: string[]): Promise<DeckMeta[]> {
+    const data = await jsonFetch<{ decks: DeckMeta[] }>('/api/decks/reorder', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deckIds }),
+    });
+    return data.decks;
+  },
+
   async listDecks(): Promise<DeckMeta[]> {
     const data = await jsonFetch<{ decks: DeckMeta[] }>('/api/decks');
     return data.decks;

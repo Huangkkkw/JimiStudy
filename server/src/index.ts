@@ -34,10 +34,12 @@ import {
   getNextChapterOrder,
   getPageData,
   getProjectRoot,
+  insertDeckIntoSortedOrder,
   listCourses,
   listDecks,
   loadConfig,
   reorderCourseDecks,
+  reorderDecks,
   saveConfig,
   saveDataUrlAsset,
   saveDeckMeta,
@@ -269,6 +271,20 @@ app.get('/api/decks', (_req, res) => {
   res.json({ decks: listDecks() });
 });
 
+app.post('/api/decks/reorder', (req, res) => {
+  try {
+    const { deckIds } = req.body as { deckIds?: string[] };
+    if (!Array.isArray(deckIds)) {
+      res.status(400).json({ error: '无效的排序列表' });
+      return;
+    }
+    const decks = reorderDecks(deckIds);
+    res.json({ decks });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : '课件排序失败' });
+  }
+});
+
 app.post('/api/decks/import', upload.single('file'), async (req, res) => {
   const file = req.file;
   if (!file) {
@@ -333,6 +349,7 @@ app.post('/api/decks/import', upload.single('file'), async (req, res) => {
       pageSummaries: {},
     };
     saveDeckMeta(meta);
+    meta.chapterOrder = insertDeckIntoSortedOrder(deckId, courseId);
 
     // Pre-populate slide text and speaker notes from PPTX XML
     for (const slideInfo of extractedSlides) {
@@ -382,11 +399,13 @@ app.patch('/api/decks/:deckId', (req, res) => {
   if (typeof title === 'string' && title.trim()) {
     meta.title = title.trim();
   }
+  let movedToCourse: string | null | undefined;
   if (courseId !== undefined) {
     const nextCourseId = courseId && courseId !== '__unassigned__' ? courseId : null;
     if (nextCourseId !== meta.courseId) {
       meta.courseId = nextCourseId;
       meta.chapterOrder = nextCourseId ? getNextChapterOrder(nextCourseId) : undefined;
+      movedToCourse = nextCourseId;
     }
   }
   if (typeof chapterOrder === 'number' && Number.isFinite(chapterOrder)) {
@@ -404,6 +423,9 @@ app.patch('/api/decks/:deckId', (req, res) => {
   }
   meta.updatedAt = new Date().toISOString();
   saveDeckMeta(meta);
+  if (movedToCourse !== undefined && typeof chapterOrder !== 'number') {
+    insertDeckIntoSortedOrder(meta.id, movedToCourse);
+  }
 
   // Optionally bulk-cache extracted PDF texts from frontend pdf.js
   if (slideTexts && typeof slideTexts === 'object') {

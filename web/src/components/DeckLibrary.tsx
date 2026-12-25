@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BookOpen,
   Upload,
   FileText,
   Trash2,
@@ -145,11 +144,19 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
   const [shutDownDone, setShutDownDone] = useState(false);
 
   const courseMap = useMemo(() => new Map(courses.map((c) => [c.id, c])), [courses]);
+  const courseRank = useMemo(() => {
+    const map = new Map<string, number>();
+    courses.forEach((c, idx) => map.set(c.id, idx));
+    return map;
+  }, [courses]);
 
   const activeCourse =
     selectedCourseId && selectedCourseId !== '__unassigned__'
       ? courseMap.get(selectedCourseId) || null
       : null;
+
+  const getDeckGroupKey = (deck: DeckMeta) =>
+    deck.courseId && courseMap.has(deck.courseId) ? deck.courseId : '__unassigned__';
 
   const unassignedCount = useMemo(
     () => decks.filter((d) => !d.courseId || !courseMap.has(d.courseId)).length,
@@ -162,18 +169,37 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
       list = decks.filter((d) => !d.courseId || !courseMap.has(d.courseId));
     } else if (selectedCourseId) {
       list = decks.filter((d) => d.courseId === selectedCourseId);
-      // Sort chapters inside a course by chapterOrder then smart Chinese/Arabic chapter number
-      return [...list].sort((a, b) => {
-        const oa = typeof a.chapterOrder === 'number' ? a.chapterOrder : Number.MAX_SAFE_INTEGER;
-        const ob = typeof b.chapterOrder === 'number' ? b.chapterOrder : Number.MAX_SAFE_INTEGER;
-        if (oa !== ob) return oa - ob;
-        return compareChapterTitles(a.title, b.title);
-      });
     } else {
       list = decks;
     }
-    return list;
-  }, [decks, selectedCourseId, courseMap]);
+    return [...list].sort((a, b) => {
+      if (!selectedCourseId) {
+        const ra = a.courseId && courseRank.has(a.courseId) ? courseRank.get(a.courseId)! : 99999;
+        const rb = b.courseId && courseRank.has(b.courseId) ? courseRank.get(b.courseId)! : 99999;
+        if (ra !== rb) return ra - rb;
+      }
+      const oa = typeof a.chapterOrder === 'number' ? a.chapterOrder : Number.MAX_SAFE_INTEGER;
+      const ob = typeof b.chapterOrder === 'number' ? b.chapterOrder : Number.MAX_SAFE_INTEGER;
+      if (oa !== ob) return oa - ob;
+      return compareChapterTitles(a.title, b.title);
+    });
+  }, [decks, selectedCourseId, courseMap, courseRank]);
+
+  const groupedVisibleDecks = useMemo(() => {
+    const map = new Map<string, DeckMeta[]>();
+    for (const d of visibleDecks) {
+      const key = d.courseId && courseMap.has(d.courseId) ? d.courseId : '__unassigned__';
+      const arr = map.get(key);
+      if (arr) arr.push(d);
+      else map.set(key, [d]);
+    }
+    return map;
+  }, [visibleDecks, courseMap]);
+
+  const hasReorderableGroup = useMemo(
+    () => Array.from(groupedVisibleDecks.values()).some((g) => g.length > 1),
+    [groupedVisibleDecks]
+  );
 
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -288,15 +314,26 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
     }
   };
 
-  const handleReorderChapter = async (deckIndex: number, direction: -1 | 1) => {
-    if (!activeCourse || reordering) return;
+  const persistGroupOrder = async (groupKey: string, deckIds: string[]) => {
+    if (groupKey !== '__unassigned__') {
+      await api.reorderCourseDecks(groupKey, deckIds);
+    } else {
+      await api.reorderDecks(deckIds);
+    }
+  };
+
+  const handleReorderChapter = async (deck: DeckMeta, direction: -1 | 1) => {
+    if (reordering) return;
+    const groupKey = getDeckGroupKey(deck);
+    const group = groupedVisibleDecks.get(groupKey) || [];
+    const deckIndex = group.findIndex((d) => d.id === deck.id);
     const swapIdx = deckIndex + direction;
-    if (swapIdx < 0 || swapIdx >= visibleDecks.length) return;
-    const nextOrder = visibleDecks.map((d) => d.id);
+    if (deckIndex < 0 || swapIdx < 0 || swapIdx >= group.length) return;
+    const nextOrder = group.map((d) => d.id);
     [nextOrder[deckIndex], nextOrder[swapIdx]] = [nextOrder[swapIdx], nextOrder[deckIndex]];
     setReordering(true);
     try {
-      await api.reorderCourseDecks(activeCourse.id, nextOrder);
+      await persistGroupOrder(groupKey, nextOrder);
       await onDataChanged();
     } finally {
       setReordering(false);
@@ -306,8 +343,14 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
   const handleDropReorder = async (sourceId: string, targetId: string) => {
     setDraggedDeckId(null);
     setDragOverDeckId(null);
-    if (!activeCourse || sourceId === targetId || reordering) return;
-    const ids = visibleDecks.map((d) => d.id);
+    if (sourceId === targetId || reordering) return;
+    const sourceDeck = visibleDecks.find((d) => d.id === sourceId);
+    const targetDeck = visibleDecks.find((d) => d.id === targetId);
+    if (!sourceDeck || !targetDeck) return;
+    const groupKey = getDeckGroupKey(sourceDeck);
+    if (groupKey !== getDeckGroupKey(targetDeck)) return;
+    const group = groupedVisibleDecks.get(groupKey) || [];
+    const ids = group.map((d) => d.id);
     const fromIdx = ids.indexOf(sourceId);
     const toIdx = ids.indexOf(targetId);
     if (fromIdx < 0 || toIdx < 0) return;
@@ -315,7 +358,7 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
     ids.splice(toIdx, 0, sourceId);
     setReordering(true);
     try {
-      await api.reorderCourseDecks(activeCourse.id, ids);
+      await persistGroupOrder(groupKey, ids);
       await onDataChanged();
     } finally {
       setReordering(false);
@@ -323,13 +366,18 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
   };
 
   const handleAutoSortByChapterNumber = async () => {
-    if (!activeCourse || visibleDecks.length < 2 || reordering) return;
-    const sortedIds = [...visibleDecks]
-      .sort((a, b) => compareChapterTitles(a.title, b.title))
-      .map((d) => d.id);
+    if (!hasReorderableGroup || reordering) return;
     setReordering(true);
     try {
-      await api.reorderCourseDecks(activeCourse.id, sortedIds);
+      const tasks: Array<Promise<void>> = [];
+      for (const [groupKey, group] of groupedVisibleDecks.entries()) {
+        if (group.length < 2) continue;
+        const sortedIds = [...group]
+          .sort((a, b) => compareChapterTitles(a.title, b.title))
+          .map((d) => d.id);
+        tasks.push(persistGroupOrder(groupKey, sortedIds));
+      }
+      await Promise.all(tasks);
       await onDataChanged();
     } finally {
       setReordering(false);
@@ -389,10 +437,10 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
         <div className="rounded-2xl border border-stone-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-[#171a21]">
           <Power className="mx-auto h-10 w-10 text-stone-400" />
           <h2 className="mt-3 text-base font-bold text-stone-800 dark:text-slate-100">
-            StudyHelper 后台服务已安全退出
+            基米伴学 (JimiStudy) 后台服务已安全退出
           </h2>
           <p className="mt-1.5 text-xs text-stone-500 dark:text-slate-400">
-            你现在可以直接关闭此浏览器标签页。下次学习双击 <code>启动StudyHelper.vbs</code> 或 <code>启动StudyHelper.bat</code> 即可无黑框启动。
+            你现在可以直接关闭此浏览器标签页。下次学习双击桌面图标或 <code>启动StudyHelper.vbs</code> 即可无黑框启动。
           </p>
         </div>
       </div>
@@ -405,13 +453,20 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
       <header className="sticky top-0 z-20 shrink-0 border-b border-stone-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800 dark:bg-[#171a21]/90">
         <div className="flex h-14 items-center justify-between px-5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
-              <BookOpen className="h-4.5 w-4.5" />
-            </div>
+            <img
+              src="/icon.png"
+              alt="基米伴学"
+              onError={(e) => {
+                if (!e.currentTarget.src.endsWith('/logo.svg')) {
+                  e.currentTarget.src = '/logo.svg';
+                }
+              }}
+              className="h-9 w-9 shrink-0 object-contain drop-shadow-xs"
+            />
             <div>
-              <h1 className="text-base font-bold tracking-tight leading-tight">StudyHelper</h1>
+              <h1 className="text-base font-bold tracking-tight leading-tight">基米伴学</h1>
               <p className="text-[11px] text-stone-500 dark:text-slate-400">
-                课程章节管理 · 逐页 AI 伴学 · 分类笔记沉淀
+                JimiStudy · 课程章节管理 · 逐页 AI 伴学 · 分类笔记沉淀
               </p>
             </div>
           </div>
@@ -798,14 +853,14 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
                       ? `未归类课件（${visibleDecks.length}）`
                       : `全部课件（${visibleDecks.length}）`}
                 </h3>
-                {activeCourse && visibleDecks.length > 1 && (
+                {hasReorderableGroup && (
                   <span className="hidden text-[11px] text-stone-400 sm:inline dark:text-slate-500">
-                    可直接拖拽卡片调整顺序
+                    可直接拖拽卡片或点 ← → 调整顺序
                   </span>
                 )}
               </div>
 
-              {activeCourse && visibleDecks.length > 1 && (
+              {hasReorderableGroup && (
                 <button
                   type="button"
                   disabled={reordering}
@@ -836,27 +891,37 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
               </div>
             ) : (
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                {visibleDecks.map((deck, idx) => {
+                {visibleDecks.map((deck) => {
                   const stats = getDeckStats(deck);
                   const isRenaming = renamingId === deck.id;
                   const isConfirmDelete = confirmDeleteId === deck.id;
                   const deckCourse = deck.courseId ? courseMap.get(deck.courseId) || null : null;
+                  const groupKey = getDeckGroupKey(deck);
+                  const group = groupedVisibleDecks.get(groupKey) || [];
+                  const groupIdx = group.findIndex((d) => d.id === deck.id);
+                  const canReorder = group.length > 1;
+                  const draggedDeck = draggedDeckId
+                    ? visibleDecks.find((d) => d.id === draggedDeckId) || null
+                    : null;
+                  const canAcceptDrop = Boolean(
+                    canReorder && draggedDeck && getDeckGroupKey(draggedDeck) === groupKey
+                  );
 
                   const isDragged = draggedDeckId === deck.id;
-                  const isDragOver = dragOverDeckId === deck.id && draggedDeckId !== deck.id;
+                  const isDragOver = dragOverDeckId === deck.id && draggedDeckId !== deck.id && canAcceptDrop;
 
                   return (
                     <div
                       key={deck.id}
-                      draggable={Boolean(activeCourse && !isRenaming && !isConfirmDelete)}
+                      draggable={Boolean(canReorder && !isRenaming && !isConfirmDelete)}
                       onDragStart={(e) => {
-                        if (!activeCourse) return;
+                        if (!canReorder) return;
                         setDraggedDeckId(deck.id);
                         e.dataTransfer.effectAllowed = 'move';
                         e.dataTransfer.setData('text/plain', deck.id);
                       }}
                       onDragOver={(e) => {
-                        if (!activeCourse || !draggedDeckId) return;
+                        if (!canAcceptDrop) return;
                         e.preventDefault();
                         e.dataTransfer.dropEffect = 'move';
                         if (dragOverDeckId !== deck.id) setDragOverDeckId(deck.id);
@@ -865,7 +930,7 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
                         if (dragOverDeckId === deck.id) setDragOverDeckId(null);
                       }}
                       onDrop={(e) => {
-                        if (!activeCourse || !draggedDeckId) return;
+                        if (!canAcceptDrop || !draggedDeckId) return;
                         e.preventDefault();
                         e.stopPropagation();
                         void handleDropReorder(draggedDeckId, deck.id);
@@ -889,38 +954,40 @@ export const DeckLibrary: React.FC<DeckLibraryProps> = ({
                       <div className="relative border-b border-stone-100 dark:border-slate-800">
                         <DeckCoverThumbnail deckId={deck.id} />
                         <div className="absolute top-2.5 left-2.5 flex items-center gap-1">
-                          {activeCourse && (
+                          {(deckCourse || canReorder) && (
                             <span
-                              title="按住卡片可拖拽调整章节顺序"
-                              className="inline-flex cursor-grab items-center gap-0.5 rounded-md bg-indigo-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs active:cursor-grabbing"
+                              title={canReorder ? '按住卡片可拖拽调整章节顺序' : undefined}
+                              className={`inline-flex items-center gap-0.5 rounded-md bg-indigo-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-xs ${
+                                canReorder ? 'cursor-grab active:cursor-grabbing' : ''
+                              }`}
                             >
-                              <GripVertical className="h-3 w-3 opacity-85" />
-                              <span>第 {idx + 1} 章</span>
+                              {canReorder && <GripVertical className="h-3 w-3 opacity-85" />}
+                              <span>{deckCourse ? `第 ${groupIdx + 1} 章` : `#${groupIdx + 1}`}</span>
                             </span>
                           )}
                           <span className="rounded-md bg-black/65 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white backdrop-blur-xs">
                             {deck.sourceType}
                           </span>
                         </div>
-                        {activeCourse && visibleDecks.length > 1 && (
+                        {canReorder && (
                           <div
                             onClick={(e) => e.stopPropagation()}
                             className="absolute top-2 right-2 flex items-center gap-0.5 rounded-lg bg-white/92 p-0.5 shadow-sm ring-1 ring-black/8 backdrop-blur-xs dark:bg-slate-900/90 dark:ring-white/10"
                           >
                             <button
                               type="button"
-                              disabled={idx === 0 || reordering}
+                              disabled={groupIdx === 0 || reordering}
                               title="往前移一章"
-                              onClick={() => void handleReorderChapter(idx, -1)}
+                              onClick={() => void handleReorderChapter(deck, -1)}
                               className="rounded-md p-1 text-stone-600 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-30 dark:text-slate-300 dark:hover:bg-slate-800"
                             >
                               <ArrowLeft className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
-                              disabled={idx === visibleDecks.length - 1 || reordering}
+                              disabled={groupIdx === group.length - 1 || reordering}
                               title="往后移一章"
-                              onClick={() => void handleReorderChapter(idx, 1)}
+                              onClick={() => void handleReorderChapter(deck, 1)}
                               className="rounded-md p-1 text-stone-600 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-30 dark:text-slate-300 dark:hover:bg-slate-800"
                             >
                               <ArrowRight className="h-3.5 w-3.5" />
