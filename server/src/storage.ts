@@ -207,6 +207,7 @@ export function createEmptyPageData(pageNumber: number): SlidePageData {
     cards: [],
     messages: [],
     pins: [],
+    overlays: [],
     extractedText: '',
     speakerNotes: '',
     updatedAt: new Date().toISOString(),
@@ -222,18 +223,21 @@ export function getPageData(deckId: string, pageNumber: number): SlidePageData {
     ...createEmptyPageData(pageNumber),
     ...existing,
     cards: Array.isArray(existing.cards) ? existing.cards : [],
+    overlays: Array.isArray(existing.overlays) ? existing.overlays : [],
     pageNumber,
   };
 }
 
 export function computePageSummary(page: SlidePageData): PageSummary {
   const cardCount = Array.isArray(page.cards) ? page.cards.length : 0;
+  const overlayCount = Array.isArray(page.overlays) ? page.overlays.length : 0;
   return {
     mastery: page.mastery || 'none',
     hasNote: page.note.trim().length > 0 || cardCount > 0,
     cardCount,
     messageCount: page.messages.length,
     pinCount: page.pins.length,
+    overlayCount,
     hasSpeakerNotes: page.speakerNotes.trim().length > 0,
   };
 }
@@ -823,11 +827,16 @@ export function searchDeck(deckId: string, query: string): SearchHit[] {
     const matchingCard = page.cards.find(
       (c) => c.question.toLowerCase().includes(q) || c.answer.toLowerCase().includes(q)
     );
+    const matchingOverlay = page.overlays.find(
+      (o) => o.type === 'text' && o.text && o.text.toLowerCase().includes(q)
+    );
     if (matchingCard) {
       const targetText = matchingCard.question.toLowerCase().includes(q)
         ? matchingCard.question
         : matchingCard.answer;
       hits.push({ pageNumber: p, source: 'note', snippet: makeSnippet(targetText) });
+    } else if (matchingOverlay?.text) {
+      hits.push({ pageNumber: p, source: 'note', snippet: makeSnippet(matchingOverlay.text) });
     } else if (page.note && page.note.toLowerCase().includes(q)) {
       hits.push({ pageNumber: p, source: 'note', snippet: makeSnippet(page.note) });
     }

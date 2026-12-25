@@ -27,6 +27,7 @@ import type {
   DeckMeta,
   MasteryStatus,
   PinAnnotation,
+  SlideOverlay,
   SlidePageData,
   WebAiTargetId,
 } from '@shared/types';
@@ -109,6 +110,8 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
     )
   );
   const [pageData, setPageData] = useState<SlidePageData | null>(null);
+  const pageDataRef = useRef<SlidePageData | null>(null);
+  pageDataRef.current = pageData;
 
   // Layout states:
   // - 'study' (伴学模式，右侧开着 Gemini): PPT 最大化，点「笔记」在下方轻展开
@@ -145,11 +148,17 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
 
   // Slide interaction states
   const [selectMode, setSelectMode] = useState(false);
+  const [textMode, setTextMode] = useState(false);
+  const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  const [editingOverlayId, setEditingOverlayId] = useState<string | null>(null);
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null);
   const [attachedSelection, setAttachedSelection] = useState<PendingSelection | null>(null);
   const [highlightedPinId, setHighlightedPinId] = useState<string | null>(null);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
   const [inputFocusNonce, setInputFocusNonce] = useState(0);
+  const overlayImageInputRef = useRef<HTMLInputElement | null>(null);
+  const overlaySaveTimerRef = useRef<number | null>(null);
+  const pendingOverlaysRef = useRef<{ pageNumber: number; overlays: SlideOverlay[] } | null>(null);
 
   // Chat streaming & AI states
   const [includeNeighbors, setIncludeNeighbors] = useState<boolean>(
@@ -240,25 +249,45 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
     };
   }, [initialDeck.id, initialDeck.pageCount]);
 
-  // Flush unsaved note immediately
+  // Flush unsaved note & overlays immediately
   const flushPendingNote = useCallback(async () => {
     if (noteTimerRef.current) {
       window.clearTimeout(noteTimerRef.current);
       noteTimerRef.current = null;
     }
+    if (overlaySaveTimerRef.current) {
+      window.clearTimeout(overlaySaveTimerRef.current);
+      overlaySaveTimerRef.current = null;
+    }
     const pending = pendingNoteRef.current;
-    if (!pending) return;
-    pendingNoteRef.current = null;
-    try {
-      const { summary } = await api.updatePage(deck.id, pending.pageNumber, {
-        note: pending.note,
-      });
-      setDeck((prev) => ({
-        ...prev,
-        pageSummaries: { ...prev.pageSummaries, [pending.pageNumber]: summary },
-      }));
-    } catch {
-      // ignore flush error
+    if (pending) {
+      pendingNoteRef.current = null;
+      try {
+        const { summary } = await api.updatePage(deck.id, pending.pageNumber, {
+          note: pending.note,
+        });
+        setDeck((prev) => ({
+          ...prev,
+          pageSummaries: { ...prev.pageSummaries, [pending.pageNumber]: summary },
+        }));
+      } catch {
+        // ignore flush error
+      }
+    }
+    const pendingOv = pendingOverlaysRef.current;
+    if (pendingOv) {
+      pendingOverlaysRef.current = null;
+      try {
+        const { summary } = await api.updatePage(deck.id, pendingOv.pageNumber, {
+          overlays: pendingOv.overlays,
+        });
+        setDeck((prev) => ({
+          ...prev,
+          pageSummaries: { ...prev.pageSummaries, [pendingOv.pageNumber]: summary },
+        }));
+      } catch {
+        // ignore flush error
+      }
     }
   }, [deck.id]);
 
@@ -276,6 +305,9 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
     setPendingSelection(null);
     setAttachedSelection(null);
     setSelectMode(false);
+    setTextMode(false);
+    setSelectedOverlayId(null);
+    setEditingOverlayId(null);
     setChatError('');
     setHighlightedPinId(null);
     setHighlightedMessageId(null);
@@ -312,7 +344,202 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
     [deck.pageCount, currentPage, flushPendingNote]
   );
 
-  // Keyboard shortcuts
+  // Persist overlays cleanly (optimistic local state + immediate or debounced API commit)
+  const commitOverlays = useCallback(
+    async (pageNum: number, nextOverlays: SlideOverlay[]) => {
+      if (overlaySaveTimerRef.current) {
+        window.clearTimeout(overlaySaveTimerRef.current);
+        overlaySaveTimerRef.current = null;
+      }
+      pendingOverlaysRef.current = null;
+      try {
+        const { summary } = await api.updatePage(deck.id, pageNum, { overlays: nextOverlays });
+        setDeck((prev) => ({
+          ...prev,
+          pageSummaries: { ...prev.pageSummaries, [pageNum]: summary },
+        }));
+      } catch {
+        // ignore save error
+      }
+    },
+    [deck.id]
+  );
+
+  const handleCreateTextOverlay = useCallback(
+    (spec: { x: number; y: number; width: number; fontSize: number }) => {
+      const cur = pageDataRef.current;
+      if (!cur) return;
+      const now = new Date().toISOString();
+      const id = `ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const created: SlideOverlay = {
+        id,
+        type: 'text',
+        x: spec.x,
+        y: spec.y,
+        width: spec.width,
+        height: Math.max(0.05, spec.fontSize * 1.6),
+        text: '',
+        fontSize: spec.fontSize,
+        color: '#dc2626',
+        bgStyle: 'paper',
+        bold: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const nextOverlays = [...(cur.overlays || []), created];
+      const nextPage: SlidePageData = { ...cur, overlays: nextOverlays };
+      pageDataRef.current = nextPage;
+      setPageData(nextPage);
+      setSelectedOverlayId(id);
+      setEditingOverlayId(id);
+    },
+    []
+  );
+
+  const handleUpdateOverlay = useCallback(
+    (id: string, patch: Partial<SlideOverlay>, commit = false) => {
+      const cur = pageDataRef.current;
+      if (!cur) return;
+      const now = new Date().toISOString();
+      const nextOverlays = (cur.overlays || []).map((ov) =>
+        ov.id === id ? { ...ov, ...patch, updatedAt: now } : ov
+      );
+      const nextPage: SlidePageData = { ...cur, overlays: nextOverlays };
+      pageDataRef.current = nextPage;
+      setPageData(nextPage);
+
+      if (commit) {
+        void commitOverlays(cur.pageNumber, nextOverlays);
+      } else {
+        pendingOverlaysRef.current = { pageNumber: cur.pageNumber, overlays: nextOverlays };
+        if (overlaySaveTimerRef.current) window.clearTimeout(overlaySaveTimerRef.current);
+        overlaySaveTimerRef.current = window.setTimeout(() => {
+          const p = pendingOverlaysRef.current;
+          if (p) void commitOverlays(p.pageNumber, p.overlays);
+        }, 650);
+      }
+    },
+    [commitOverlays]
+  );
+
+  const handleDeleteOverlay = useCallback(
+    (id: string) => {
+      const cur = pageDataRef.current;
+      if (!cur) return;
+      const nextOverlays = (cur.overlays || []).filter((ov) => ov.id !== id);
+      const nextPage: SlidePageData = { ...cur, overlays: nextOverlays };
+      pageDataRef.current = nextPage;
+      setPageData(nextPage);
+      setSelectedOverlayId((curId) => (curId === id ? null : curId));
+      setEditingOverlayId((curId) => (curId === id ? null : curId));
+      void commitOverlays(cur.pageNumber, nextOverlays);
+    },
+    [commitOverlays]
+  );
+
+  const addImageBlobAsOverlay = useCallback(
+    async (blob: Blob, dropPos?: { x: number; y: number }) => {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('读取图片失败'));
+        reader.readAsDataURL(blob);
+      });
+
+      // Measure natural aspect ratio so image never distorts on the slide
+      const dims = await new Promise<{ w: number; h: number }>((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve({ w: img.naturalWidth || 400, h: img.naturalHeight || 300 });
+        img.onerror = () => resolve({ w: 400, h: 300 });
+        img.src = dataUrl;
+      });
+      const ratio = Math.max(0.2, Math.min(5, dims.w / Math.max(dims.h, 1)));
+      const initW = Math.min(0.42, Math.max(0.22, ratio > 1.5 ? 0.4 : 0.32));
+      const initH = Math.min(0.55, Math.max(0.14, (initW * (16 / 9)) / ratio));
+
+      const targetPageNum = pageDataRef.current?.pageNumber || currentPage;
+      const { url } = await api.uploadAsset(deck.id, dataUrl, `p${targetPageNum}-img`);
+      const now = new Date().toISOString();
+      const id = `ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      const x = dropPos
+        ? Math.max(0.02, Math.min(dropPos.x - initW / 2, 1 - initW - 0.02))
+        : Math.max(0.05, (1 - initW) / 2);
+      const y = dropPos
+        ? Math.max(0.02, Math.min(dropPos.y - initH / 2, 1 - initH - 0.02))
+        : Math.max(0.05, (1 - initH) / 2);
+
+      const created: SlideOverlay = {
+        id,
+        type: 'image',
+        x,
+        y,
+        width: initW,
+        height: initH,
+        imageUrl: url,
+        aspectRatio: ratio,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      const cur = pageDataRef.current;
+      if (!cur || cur.pageNumber !== targetPageNum) return;
+      const nextOverlays = [...(cur.overlays || []), created];
+      const nextPage: SlidePageData = { ...cur, overlays: nextOverlays };
+      pageDataRef.current = nextPage;
+      setPageData(nextPage);
+      setSelectedOverlayId(id);
+      setEditingOverlayId(null);
+      await commitOverlays(targetPageNum, nextOverlays);
+      showToast(`已将图片贴到第 ${targetPageNum} 页，可拖拽移动或拉角缩放`);
+    },
+    [commitOverlays, currentPage, deck.id, showToast]
+  );
+
+  const handlePasteImageButton = useCallback(async () => {
+    try {
+      if (navigator.clipboard && 'read' in navigator.clipboard) {
+        const items = await navigator.clipboard.read();
+        for (const item of items) {
+          const imgType = item.types.find((t) => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            await addImageBlobAsOverlay(blob);
+            return;
+          }
+        }
+      }
+    } catch {
+      // Clipboard read not granted or empty -> fall back to file picker smoothly
+    }
+    overlayImageInputRef.current?.click();
+  }, [addImageBlobAsOverlay]);
+
+  // Global Ctrl+V direct image paste onto slide (when not typing inside text inputs)
+  useEffect(() => {
+    const onWindowPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      const items = Array.from(e.clipboardData?.items || []);
+      const imgItem = items.find((it) => it.type.startsWith('image/'));
+      if (!imgItem) return;
+      const blob = imgItem.getAsFile();
+      if (!blob) return;
+      e.preventDefault();
+      void addImageBlobAsOverlay(blob);
+    };
+    window.addEventListener('paste', onWindowPaste);
+    return () => window.removeEventListener('paste', onWindowPaste);
+  }, [addImageBlobAsOverlay]);
+
+  // Keyboard shortcuts (← / → / ↑ / ↓ / PageUp / PageDown flip slides, T text, S select, N notes, Delete overlay)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -325,27 +552,52 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
         if (showSearch) setShowSearch(false);
         else if (showExportMenu) setShowExportMenu(false);
         else if (pendingSelection) setPendingSelection(null);
+        else if (textMode) setTextMode(false);
         else if (selectMode) setSelectMode(false);
+        else if (editingOverlayId) setEditingOverlayId(null);
+        else if (selectedOverlayId) setSelectedOverlayId(null);
         return;
       }
 
-      const tag = (e.target as HTMLElement | null)?.tagName;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
       const isTyping =
         tag === 'INPUT' ||
         tag === 'TEXTAREA' ||
         tag === 'SELECT' ||
-        (e.target as HTMLElement | null)?.isContentEditable;
+        target?.isContentEditable;
       if (isTyping) return;
 
-      if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedOverlayId && !editingOverlayId) {
+        e.preventDefault();
+        handleDeleteOverlay(selectedOverlayId);
+        return;
+      }
+
+      const inNotesScroll = Boolean(target?.closest('[data-notes-scroll="1"]'));
+
+      if (
+        e.key === 'ArrowLeft' ||
+        e.key === 'PageUp' ||
+        (e.key === 'ArrowUp' && !inNotesScroll)
+      ) {
         e.preventDefault();
         handleChangePage(currentPage - 1);
-      } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
+      } else if (
+        e.key === 'ArrowRight' ||
+        e.key === 'PageDown' ||
+        (e.key === 'ArrowDown' && !inNotesScroll)
+      ) {
         e.preventDefault();
         handleChangePage(currentPage + 1);
       } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
+        setTextMode(false);
         setSelectMode((v) => !v);
+      } else if (e.key.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setSelectMode(false);
+        setTextMode((v) => !v);
       } else if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         setShowSubPage((v) => !v);
@@ -354,7 +606,18 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentPage, handleChangePage, pendingSelection, selectMode, showExportMenu, showSearch]);
+  }, [
+    currentPage,
+    editingOverlayId,
+    handleChangePage,
+    handleDeleteOverlay,
+    pendingSelection,
+    selectMode,
+    selectedOverlayId,
+    showExportMenu,
+    showSearch,
+    textMode,
+  ]);
 
   // Drag resize divider for right sub-page panel
   const handleDividerPointerDown = (e: React.PointerEvent) => {
@@ -1177,16 +1440,37 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
                 pageNumber={currentPage}
                 pageCount={deck.pageCount}
                 pins={pageData?.pins || []}
+                overlays={pageData?.overlays || []}
                 speakerNotes={pageData?.speakerNotes || ''}
                 chatMode={chatMode}
                 showSubPage={showSubPage}
+                rightEdgeClearance={!(showSubPage && dockPosition === 'right')}
                 hasCurrentNote={Boolean(currentSummary?.hasNote)}
                 currentNoteCount={cardCount}
                 selectMode={selectMode}
+                textMode={textMode}
+                selectedOverlayId={selectedOverlayId}
+                editingOverlayId={editingOverlayId}
                 highlightedPinId={highlightedPinId}
                 pendingSelection={pendingSelection}
                 onToggleSubPage={() => setShowSubPage((v) => !v)}
-                onToggleSelectMode={setSelectMode}
+                onToggleSelectMode={(val) => {
+                  if (val) setTextMode(false);
+                  setSelectMode(val);
+                }}
+                onToggleTextMode={(val) => {
+                  if (val) setSelectMode(false);
+                  setTextMode(val);
+                }}
+                onSelectOverlay={setSelectedOverlayId}
+                onEditOverlay={setEditingOverlayId}
+                onCreateTextOverlay={handleCreateTextOverlay}
+                onUpdateOverlay={handleUpdateOverlay}
+                onDeleteOverlay={handleDeleteOverlay}
+                onPasteImageButton={handlePasteImageButton}
+                onDropImageFile={async (file, pos) => {
+                  await addImageBlobAsOverlay(file, pos);
+                }}
                 onChangePage={handleChangePage}
                 onSelectionComplete={(sel) => setPendingSelection(sel)}
                 onClearSelection={() => setPendingSelection(null)}
@@ -1215,6 +1499,17 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
                 }}
               />
             )}
+            <input
+              ref={overlayImageInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) await addImageBlobAsOverlay(file);
+              }}
+            />
           </div>
 
           {/* Resizable Divider + Sub-Page Panel (completely removed when hidden so PPT gets 100% space!) */}

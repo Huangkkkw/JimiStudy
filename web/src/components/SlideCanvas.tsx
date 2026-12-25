@@ -18,9 +18,11 @@ import {
   Copy,
   Check,
   StickyNote,
+  Type,
 } from 'lucide-react';
-import type { ChatMode, PinAnnotation, RegionRect } from '@shared/types';
+import type { ChatMode, PinAnnotation, RegionRect, SlideOverlay } from '@shared/types';
 import { renderRegionCropToDataUrl, type PDFDoc } from '../lib/pdf';
+import { SlideOverlayLayer } from './SlideOverlayLayer';
 
 export interface PendingSelection {
   rect: RegionRect;
@@ -32,16 +34,29 @@ interface SlideCanvasProps {
   pageNumber: number;
   pageCount: number;
   pins: PinAnnotation[];
+  overlays: SlideOverlay[];
   speakerNotes: string;
   chatMode: ChatMode;
   showSubPage: boolean;
+  rightEdgeClearance: boolean;
   hasCurrentNote: boolean;
   currentNoteCount: number;
   selectMode: boolean;
+  textMode: boolean;
+  selectedOverlayId: string | null;
+  editingOverlayId: string | null;
   highlightedPinId: string | null;
   pendingSelection: PendingSelection | null;
   onToggleSubPage: () => void;
   onToggleSelectMode: (val: boolean) => void;
+  onToggleTextMode: (val: boolean) => void;
+  onSelectOverlay: (id: string | null) => void;
+  onEditOverlay: (id: string | null) => void;
+  onCreateTextOverlay: (rect: { x: number; y: number; width: number; fontSize: number }) => void;
+  onUpdateOverlay: (id: string, patch: Partial<SlideOverlay>, commit?: boolean) => void;
+  onDeleteOverlay: (id: string) => void;
+  onPasteImageButton: () => Promise<void>;
+  onDropImageFile: (file: File, pos?: { x: number; y: number }) => Promise<void>;
   onChangePage: (pageNumber: number) => void;
   onSelectionComplete: (selection: PendingSelection) => void;
   onClearSelection: () => void;
@@ -63,16 +78,29 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   pageNumber,
   pageCount,
   pins,
+  overlays,
   speakerNotes,
   chatMode,
   showSubPage,
+  rightEdgeClearance,
   hasCurrentNote,
   currentNoteCount,
   selectMode,
+  textMode,
+  selectedOverlayId,
+  editingOverlayId,
   highlightedPinId,
   pendingSelection,
   onToggleSubPage,
   onToggleSelectMode,
+  onToggleTextMode,
+  onSelectOverlay,
+  onEditOverlay,
+  onCreateTextOverlay,
+  onUpdateOverlay,
+  onDeleteOverlay,
+  onPasteImageButton,
+  onDropImageFile,
   onChangePage,
   onSelectionComplete,
   onClearSelection,
@@ -91,14 +119,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const [stageSize, setStageSize] = useState({ width: 800, height: 540 });
   const [basePageSize, setBasePageSize] = useState({ width: 960, height: 540 });
   const [rendering, setRendering] = useState(false);
-  const [showPins, setShowPins] = useState(true);
+  const [showAnnotations, setShowAnnotations] = useState(true);
   const [showSpeakerNotes, setShowSpeakerNotes] = useState(false);
   const [snipping, setSnipping] = useState(false);
   const [copyingFull, setCopyingFull] = useState(false);
   const [copiedFullDone, setCopiedFullDone] = useState(false);
   const [copyingCrop, setCopyingCrop] = useState(false);
+  const [pastingImage, setPastingImage] = useState(false);
+  const [dragImageOver, setDragImageOver] = useState(false);
 
-  // Dragging box state (normalized 0..1)
+  // Dragging box state (normalized 0..1) shared by Region Select & Text Box draw
+  const [dragKind, setDragKind] = useState<'select' | 'text' | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null);
 
@@ -111,13 +142,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const onChangePageRef = useRef(onChangePage);
   onChangePageRef.current = onChangePage;
 
-  // Track stage container resize for auto-fit (ignore 0-size transient frames)
+  // Track stage container resize for auto-fit (reclaims full stage width with slim padding!)
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
     const measure = () => {
-      const w = el.clientWidth - 20;
-      const h = el.clientHeight - 20;
+      const w = el.clientWidth - 16;
+      const h = el.clientHeight - 16;
       if (w > 40 && h > 40) {
         setStageSize((prev) =>
           Math.abs(prev.width - w) > 1 || Math.abs(prev.height - h) > 1
@@ -142,7 +173,6 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     if (!el) return;
 
     const handleWheel = (e: WheelEvent) => {
-      // Ctrl + Wheel => smooth zoom
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         setZoom((prev) => {
@@ -158,7 +188,6 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       const { pageNumber: curPage, pageCount: totalPages, zoom: curZoom } = latestPageRef.current;
       const hasVerticalOverflow = el.scrollHeight > el.clientHeight + 4;
 
-      // When zoomed in and scrollable, let vertical scroll happen until reaching top/bottom edge
       if (curZoom !== 'fit' && hasVerticalOverflow) {
         const atTop = el.scrollTop <= 1;
         const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
@@ -172,7 +201,6 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       const now = Date.now();
       if (now < wheelLockUntilRef.current) return;
 
-      // Normalize deltaMode (line vs pixel)
       const deltaPx = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
       wheelAccumRef.current += deltaPx;
 
@@ -204,7 +232,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     };
   }, []);
 
-  // Compute target display size synchronously for 60fps instant resize when toggling Notes or dragging divider
+  // Compute target display size synchronously for 60fps instant resize
   const cssScale =
     zoom === 'fit'
       ? Math.max(
@@ -259,7 +287,6 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         await renderTask.promise;
       } catch (err) {
         if (!cancelled) {
-          // Ignore PDF.js RenderingCancelledException
           const name = err instanceof Error ? err.name : '';
           if (name !== 'RenderingCancelledException') {
             console.error('[SlideCanvas] Render error:', err);
@@ -280,38 +307,51 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     };
   }, [pdfDoc, pageNumber, zoom, stageSize.width, stageSize.height, basePageSize.width, basePageSize.height]);
 
-  const getNormalizedPoint = (e: React.PointerEvent): { x: number; y: number } | null => {
+  const getNormalizedPoint = (clientX: number, clientY: number): { x: number; y: number } | null => {
     if (!overlayRef.current) return null;
     const bounds = overlayRef.current.getBoundingClientRect();
     if (bounds.width <= 0 || bounds.height <= 0) return null;
-    const x = Math.max(0, Math.min(1, (e.clientX - bounds.left) / bounds.width));
-    const y = Math.max(0, Math.min(1, (e.clientY - bounds.top) / bounds.height));
+    const x = Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width));
+    const y = Math.max(0, Math.min(1, (clientY - bounds.top) / bounds.height));
     return { x, y };
   };
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
-    // Allow drag-select either when selectMode is ON or when holding Alt key
-    if (!selectMode && !e.altKey) return;
-    const pt = getNormalizedPoint(e);
+
+    // Clicking empty canvas outside an overlay clears selection
+    if (!selectMode && !textMode && !e.altKey) {
+      if (selectedOverlayId) onSelectOverlay(null);
+      if (editingOverlayId) onEditOverlay(null);
+      return;
+    }
+
+    const pt = getNormalizedPoint(e.clientX, e.clientY);
     if (!pt) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     onClearSelection();
+    onSelectOverlay(null);
+    onEditOverlay(null);
+
+    const kind: 'select' | 'text' = textMode && !e.altKey ? 'text' : 'select';
+    setDragKind(kind);
     setDragStart(pt);
     setDragCurrent(pt);
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
     if (!dragStart) return;
-    const pt = getNormalizedPoint(e);
+    const pt = getNormalizedPoint(e.clientX, e.clientY);
     if (pt) setDragCurrent(pt);
   };
 
   const handlePointerUp = async (e: React.PointerEvent) => {
-    if (!dragStart || !dragCurrent) return;
+    if (!dragStart || !dragCurrent || !dragKind) return;
+    const kind = dragKind;
     const start = dragStart;
-    const end = getNormalizedPoint(e) || dragCurrent;
+    const end = getNormalizedPoint(e.clientX, e.clientY) || dragCurrent;
+    setDragKind(null);
     setDragStart(null);
     setDragCurrent(null);
 
@@ -320,7 +360,37 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     const width = Math.abs(end.x - start.x);
     const height = Math.abs(end.y - start.y);
 
-    // Require minimum selection box size (at least 1.5% in each axis)
+    if (kind === 'text') {
+      if (width < 0.025 && height < 0.018) {
+        // Single-click quick text box with sensible default wrap width & font size
+        const defaultW = 0.28;
+        const clampedX = Math.max(0.02, Math.min(start.x, 1 - defaultW - 0.02));
+        const clampedY = Math.max(0.02, Math.min(start.y, 0.88));
+        onCreateTextOverlay({
+          x: clampedX,
+          y: clampedY,
+          width: defaultW,
+          fontSize: 0.03,
+        });
+      } else {
+        // Drag box: box width = wrap width, box height = initial font size!
+        const finalWidth = Math.max(0.08, Math.min(0.92, width));
+        const finalFont = Math.max(0.018, Math.min(0.095, Number((height * 0.66).toFixed(4))));
+        const clampedX = Math.max(0, Math.min(x, 1 - finalWidth));
+        const clampedY = Math.max(0, Math.min(y, 0.92));
+        onCreateTextOverlay({
+          x: clampedX,
+          y: clampedY,
+          width: finalWidth,
+          fontSize: finalFont,
+        });
+      }
+      onToggleTextMode(false);
+      setShowAnnotations(true);
+      return;
+    }
+
+    // Region crop selection
     if (width < 0.015 || height < 0.015 || !pdfDoc) return;
 
     const rect: RegionRect = { x, y, width, height };
@@ -344,11 +414,22 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       : null;
 
   const displayRect = activeDragRect || pendingSelection?.rect || null;
+  const previewTextFontPx =
+    dragKind === 'text' && activeDragRect
+      ? Math.max(
+          12,
+          Math.min(
+            68,
+            Math.round(
+              Math.max(0.018, Math.min(0.095, activeDragRect.height * 0.66)) *
+                Math.max(renderedSize.height, 360)
+            )
+          )
+        )
+      : 0;
 
-  const zoomPercent =
-    zoom === 'fit'
-      ? '自适应'
-      : `${Math.round(zoom * 100)}%`;
+  const totalAnnotations = pins.length + overlays.length;
+  const zoomPercent = zoom === 'fit' ? '自适应' : `${Math.round(zoom * 100)}%`;
 
   const stepZoom = (delta: number) => {
     setZoom((prev) => {
@@ -357,17 +438,65 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     });
   };
 
+  const handleStageDragOver = (e: React.DragEvent) => {
+    if (e.dataTransfer.types.includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!dragImageOver) setDragImageOver(true);
+    }
+  };
+
+  const handleStageDrop = async (e: React.DragEvent) => {
+    setDragImageOver(false);
+    const files = Array.from(e.dataTransfer.files || []);
+    const imageFile = files.find((f) => f.type.startsWith('image/'));
+    if (!imageFile) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pt = getNormalizedPoint(e.clientX, e.clientY);
+    setShowAnnotations(true);
+    await onDropImageFile(imageFile, pt || undefined);
+  };
+
   return (
-    <div className="relative flex h-full min-w-0 flex-1 flex-row bg-[#eae7df] dark:bg-[#0d0f13]">
-      {/* Left Main Area: Maximized PPT Stage + Ultra-Slim Bottom Status/Nav Bar */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {/* Main Scrollable Slide Stage */}
+    <div
+      onDragOver={handleStageDragOver}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragImageOver(false);
+      }}
+      onDrop={(e) => void handleStageDrop(e)}
+      className="relative flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[#eae7df] dark:bg-[#0d0f13]"
+    >
+      {/* Active Mode Hint Pill (floats delicately over top edge without stealing layout space) */}
+      {(textMode || selectMode || dragImageOver) && (
+        <div className="pointer-events-none absolute top-2.5 left-1/2 z-40 -translate-x-1/2">
+          <div className="inline-flex items-center gap-2 rounded-full border border-indigo-200/90 bg-white/95 px-3.5 py-1 text-xs font-medium text-indigo-700 shadow-md backdrop-blur-md dark:border-indigo-500/40 dark:bg-slate-900/95 dark:text-indigo-300">
+            {dragImageOver ? (
+              <span>松开鼠标将图片直接贴到第 {pageNumber} 页</span>
+            ) : textMode ? (
+              <span>拖拽画框定「字号与换行宽」，或单击直接输入 · Esc 退出</span>
+            ) : (
+              <span>拖拽框选公式或图表区域 · Esc 退出</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Main Full-Width Maximized Slide Stage */}
+      <div
+        ref={stageRef}
+        onClick={() => {
+          if (selectedOverlayId) onSelectOverlay(null);
+          if (editingOverlayId) onEditOverlay(null);
+        }}
+        className="relative flex flex-1 items-center justify-center overflow-auto p-2"
+      >
         <div
-          ref={stageRef}
-          className="relative flex flex-1 items-center justify-center overflow-auto p-2.5"
-        >
-        <div
-          className="relative inline-block shrink-0 rounded-lg bg-white shadow-lg ring-1 ring-black/8 dark:ring-white/10"
+          className={`relative inline-block shrink-0 rounded-lg bg-white shadow-lg ring-1 transition-all ${
+            dragImageOver
+              ? 'ring-2 ring-indigo-500'
+              : 'ring-black/8 dark:ring-white/10'
+          }`}
           style={{
             width: renderedSize.width || 'auto',
             height: renderedSize.height || 'auto',
@@ -381,18 +510,38 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             </div>
           )}
 
-          {/* Interactive Overlay: Pins + Box Selection */}
+          {/* Interactive Overlay Layer: Pins + Direct Text/Image Overlays + Box Draw */}
           <div
             ref={overlayRef}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             className={`absolute inset-0 rounded-lg ${
-              selectMode ? 'cursor-crosshair bg-indigo-950/5' : ''
+              textMode
+                ? 'cursor-text bg-indigo-950/[0.03]'
+                : selectMode
+                  ? 'cursor-crosshair bg-amber-950/[0.04]'
+                  : ''
             }`}
           >
+            {/* Saved On-Slide Text & Image Annotations */}
+            {showAnnotations && (
+              <SlideOverlayLayer
+                overlays={overlays}
+                slideWidth={renderedSize.width}
+                slideHeight={renderedSize.height}
+                selectedId={selectedOverlayId}
+                editingId={editingOverlayId}
+                interactive={!selectMode && !textMode}
+                onSelect={onSelectOverlay}
+                onStartEdit={onEditOverlay}
+                onChangeOverlay={onUpdateOverlay}
+                onDeleteOverlay={onDeleteOverlay}
+              />
+            )}
+
             {/* Saved Pin Annotations */}
-            {showPins &&
+            {showAnnotations &&
               pins.map((pin) => {
                 const isHighlighted = highlightedPinId === pin.id;
                 return (
@@ -402,7 +551,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                       e.stopPropagation();
                       onClickPin(pin);
                     }}
-                    title={pin.label ? `标注 ${formatPinBadge(pin.number)}: ${pin.label}` : `点击定位标注 ${formatPinBadge(pin.number)} 的问答`}
+                    title={
+                      pin.label
+                        ? `标注 ${formatPinBadge(pin.number)}: ${pin.label}`
+                        : `点击定位标注 ${formatPinBadge(pin.number)} 的问答`
+                    }
                     style={{
                       left: `${pin.rect.x * 100}%`,
                       top: `${pin.rect.y * 100}%`,
@@ -417,7 +570,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   >
                     <span
                       className={`absolute -top-3 -left-2.5 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold text-white shadow-sm transition-transform group-hover:scale-110 ${
-                        isHighlighted ? 'bg-indigo-600 scale-110' : 'bg-amber-500'
+                        isHighlighted ? 'scale-110 bg-indigo-600' : 'bg-amber-500'
                       }`}
                     >
                       {formatPinBadge(pin.number)}
@@ -426,7 +579,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 );
               })}
 
-            {/* Active Drag or Pending Region Box */}
+            {/* Active Drag Box (Text Box Draw OR Region Select) */}
             {displayRect && (
               <div
                 style={{
@@ -435,17 +588,30 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   width: `${displayRect.width * 100}%`,
                   height: `${displayRect.height * 100}%`,
                 }}
-                className="pointer-events-none absolute z-30 rounded-md border-2 border-dashed border-indigo-500 bg-indigo-500/12 shadow-[0_0_0_1px_rgba(255,255,255,0.8)]"
-              />
+                className={`pointer-events-none absolute z-30 flex items-center justify-start overflow-hidden rounded-md border-2 border-dashed px-1.5 shadow-[0_0_0_1px_rgba(255,255,255,0.8)] ${
+                  dragKind === 'text'
+                    ? 'border-indigo-500 bg-indigo-500/10'
+                    : 'border-amber-500 bg-amber-500/12'
+                }`}
+              >
+                {dragKind === 'text' && previewTextFontPx > 0 && (
+                  <span
+                    style={{ fontSize: `${previewTextFontPx}px`, lineHeight: 1.1 }}
+                    className="truncate font-semibold text-indigo-700/75 select-none"
+                  >
+                    Aa {previewTextFontPx}px
+                  </span>
+                )}
+              </div>
             )}
 
-            {/* Floating Quick Action Toolbar for Completed Selection */}
+            {/* Floating Quick Action Toolbar for Completed Region Selection */}
             {pendingSelection && !dragStart && (
               <div
                 onClick={(e) => e.stopPropagation()}
                 onPointerDown={(e) => e.stopPropagation()}
                 style={{
-                  left: `${Math.min(Math.max(pendingSelection.rect.x * 100, 2), 50)}%`,
+                  left: `${Math.min(Math.max(pendingSelection.rect.x * 100, 2), 48)}%`,
                   top:
                     pendingSelection.rect.y + pendingSelection.rect.height > 0.78
                       ? `${Math.max(2, pendingSelection.rect.y * 100 - 12)}%`
@@ -551,53 +717,58 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         </div>
       </div>
 
-      {/* Collapsible Speaker Notes Drawer (only expanded when clicked) */}
+      {/* Collapsible Speaker Notes Drawer */}
       {speakerNotes.trim().length > 0 && showSpeakerNotes && (
         <div className="max-h-28 shrink-0 overflow-y-auto border-t border-stone-200/80 bg-white/95 px-4 py-2 text-xs leading-relaxed text-stone-600 whitespace-pre-wrap dark:border-slate-800 dark:bg-[#171a21] dark:text-slate-300">
           {speakerNotes}
         </div>
       )}
 
-      {/* Ultra-Slim Bottom Bar: Page Nav, Zoom, Pins, Speaker Notes */}
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-stone-200/80 bg-[#f3f1ec] px-3 text-xs dark:border-slate-800 dark:bg-[#14171d]">
-        <div className="flex items-center gap-1.5">
-          <div className="flex items-center rounded-lg border border-stone-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+      {/* Unified Compact Bottom Bar: Left Nav/Zoom/Annotations + Right Quick Actions (zero wasted side column, aligned with AI input box, clears bottom-right corner notch!) */}
+      <div
+        className={`flex h-10 shrink-0 items-center justify-between gap-2 border-t border-stone-200/80 bg-[#f3f1ec] pl-2.5 text-xs dark:border-slate-800 dark:bg-[#14171d] ${
+          rightEdgeClearance ? 'pr-11' : 'pr-2.5'
+        }`}
+      >
+        {/* Left Cluster: Page Stepper, Zoom, Annotations Toggle, Speaker Notes */}
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center rounded-lg border border-stone-200 bg-white dark:border-slate-700 dark:bg-slate-800">
             <button
               type="button"
               disabled={pageNumber <= 1}
               onClick={() => onChangePage(pageNumber - 1)}
-              className="px-1.5 py-0.5 text-stone-600 hover:bg-stone-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
-              title="上一页 (← 或向上滚轮)"
+              className="px-1.5 py-1 text-stone-600 hover:bg-stone-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
+              title="上一页 (← / ↑ 或向上滚轮)"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
             </button>
-            <span className="min-w-[54px] px-1.5 text-center font-medium tabular-nums text-stone-700 dark:text-slate-200">
+            <span className="min-w-[50px] px-1 text-center text-[11.5px] font-medium tabular-nums text-stone-700 dark:text-slate-200">
               {pageNumber} / {pageCount}
             </span>
             <button
               type="button"
               disabled={pageNumber >= pageCount}
               onClick={() => onChangePage(pageNumber + 1)}
-              className="px-1.5 py-0.5 text-stone-600 hover:bg-stone-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
-              title="下一页 (→ 或向下滚轮)"
+              className="px-1.5 py-1 text-stone-600 hover:bg-stone-100 disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-700"
+              title="下一页 (→ / ↓ 或向下滚轮)"
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <div className="flex items-center rounded-lg border border-stone-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+          <div className="hidden shrink-0 items-center rounded-lg border border-stone-200 bg-white sm:flex dark:border-slate-700 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => stepZoom(-0.15)}
-              className="px-1.5 py-0.5 text-stone-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700"
-              title="缩小"
+              className="px-1.5 py-1 text-stone-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              title="缩小 (Ctrl + 滚轮)"
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={() => setZoom('fit')}
-              className="min-w-[44px] px-1.5 py-0.5 text-[11px] font-medium text-stone-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              className="min-w-[42px] px-1 py-1 text-[11px] font-medium text-stone-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700"
               title="适应窗口"
             >
               {zoomPercent}
@@ -605,8 +776,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             <button
               type="button"
               onClick={() => stepZoom(0.15)}
-              className="px-1.5 py-0.5 text-stone-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700"
-              title="放大"
+              className="px-1.5 py-1 text-stone-600 hover:bg-stone-100 dark:text-slate-300 dark:hover:bg-slate-700"
+              title="放大 (Ctrl + 滚轮)"
             >
               <ZoomIn className="h-3.5 w-3.5" />
             </button>
@@ -614,7 +785,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               <button
                 type="button"
                 onClick={() => setZoom('fit')}
-                className="border-l border-stone-200 px-1.5 py-0.5 text-stone-500 hover:bg-stone-100 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-700"
+                className="border-l border-stone-200 px-1.5 py-1 text-stone-500 hover:bg-stone-100 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-700"
                 title="重置为自适应"
               >
                 <Maximize2 className="h-3 w-3" />
@@ -622,15 +793,20 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             )}
           </div>
 
-          {pins.length > 0 && (
+          {totalAnnotations > 0 && (
             <button
               type="button"
-              onClick={() => setShowPins((v) => !v)}
-              title={showPins ? '隐藏页面上的问答锚点框' : '显示页面上的问答锚点框'}
-              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2 py-0.5 text-stone-600 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+              onClick={() => setShowAnnotations((v) => !v)}
+              title={showAnnotations ? '隐藏页面上的文字/贴图/框选标注' : '显示页面上的标注'}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11px] text-stone-600 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              {showPins ? <Eye className="h-3.5 w-3.5 shrink-0" /> : <EyeOff className="h-3.5 w-3.5 shrink-0" />}
-              <span>标注 ({pins.length})</span>
+              {showAnnotations ? (
+                <Eye className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="hidden md:inline">标注</span>
+              <span className="tabular-nums">({totalAnnotations})</span>
             </button>
           )}
 
@@ -639,14 +815,14 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               type="button"
               onClick={() => setShowSpeakerNotes((v) => !v)}
               title="展开/收起 PPT 原演讲者备注"
-              className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-0.5 transition-colors ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11px] transition-colors ${
                 showSpeakerNotes
                   ? 'border-indigo-300 bg-indigo-50 text-indigo-700 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300'
                   : 'border-stone-200 bg-white text-stone-600 hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
               }`}
             >
               <FileText className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">备注</span>
+              <span className="hidden lg:inline">备注</span>
               {showSpeakerNotes ? (
                 <ChevronDown className="h-3 w-3" />
               ) : (
@@ -656,96 +832,135 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           )}
         </div>
 
-        <span className="hidden text-[11px] text-stone-400 md:inline dark:text-slate-500">
-          滚轮翻页 · Ctrl+滚轮缩放 · Alt+拖拽框选
-        </span>
-      </div>
-      </div>
-
-      {/* Right-Edge Vertical Quick Action Rail (sits flush along the divider line next to Chrome's Gemini sidebar, lifted cleanly above bottom-right corner notch!) */}
-      <div className="flex w-[54px] shrink-0 flex-col items-center justify-end gap-2 border-l border-stone-200/80 bg-[#f3f1ec] px-1.5 pt-3 pb-14 dark:border-slate-800 dark:bg-[#14171d]">
-        <button
-          type="button"
-          onClick={() => onToggleSelectMode(!selectMode)}
-          title={
-            selectMode
-              ? '拖拽框选公式或图表（按 ESC 退出）'
-              : '框选局部复制给右侧 AI（快捷键 S，或按住 Alt 直接拖拽）'
-          }
-          className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl border py-2 text-[10px] font-medium leading-tight transition-all ${
-            selectMode
-              ? 'border-amber-500 bg-amber-500 text-white shadow-xs'
-              : 'border-stone-200 bg-white text-stone-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-amber-500'
-          }`}
-        >
-          <Crosshair className="h-4 w-4 shrink-0" />
-          <span>{selectMode ? '框选中' : '框选'}</span>
-        </button>
-
-        <button
-          type="button"
-          disabled={copyingFull || !pdfDoc}
-          onClick={async () => {
-            setCopyingFull(true);
-            try {
-              await onCopyFullSlideImage();
-              setCopiedFullDone(true);
-              window.setTimeout(() => setCopiedFullDone(false), 1800);
-            } finally {
-              setCopyingFull(false);
+        {/* Right Cluster: On-Slide Annotate (文字 / 贴图) + AI & Notes Trio (框选 / 页图 / 笔记) */}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {/* Direct On-Slide Annotations */}
+          <button
+            type="button"
+            onClick={() => {
+              onToggleTextMode(!textMode);
+              if (!textMode) setShowAnnotations(true);
+            }}
+            title={
+              textMode
+                ? '拖拽画框输入文字（高度=字号，宽度=换行长度，按 Esc 退出）'
+                : '直接在 PPT 上添加文字批注（快捷键 T，拖拽画框定字号与换行宽）'
             }
-          }}
-          title="一键复制当前页高清图到剪贴板，去右侧 Gemini 按 Ctrl+V 提问"
-          className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl border py-2 text-[10px] font-medium leading-tight transition-colors disabled:opacity-50 ${
-            copiedFullDone
-              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
-              : 'border-stone-200 bg-white text-stone-700 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-          }`}
-        >
-          {copiedFullDone ? (
-            <Check className="h-4 w-4 shrink-0" />
-          ) : (
-            <Copy className="h-4 w-4 shrink-0" />
-          )}
-          <span>{copiedFullDone ? '已复制' : copyingFull ? '...' : '页图'}</span>
-        </button>
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2 py-1 text-[11.5px] font-medium transition-all ${
+              textMode
+                ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs'
+                : 'border-stone-200 bg-white text-stone-700 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
+          >
+            <Type className="h-3.5 w-3.5 shrink-0" />
+            <span>{textMode ? '画框中' : '文字'}</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={onToggleSubPage}
-          title={
-            showSubPage
-              ? '收起本页问答笔记，给 PPT 最大空间（快捷键 N）'
-              : '展开本页问答笔记（快捷键 N）'
-          }
-          className={`relative flex w-full flex-col items-center justify-center gap-0.5 rounded-xl border py-2 text-[10px] font-semibold leading-tight transition-all ${
-            showSubPage
-              ? 'border-indigo-600 bg-indigo-600 text-white shadow-xs hover:bg-indigo-700'
-              : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300'
-          }`}
-        >
-          <StickyNote className="h-4 w-4 shrink-0" />
-          <span>笔记</span>
-          {currentNoteCount > 0 ? (
-            <span
-              className={`absolute -top-1.5 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold shadow-xs ${
-                showSubPage
-                  ? 'bg-amber-400 text-stone-950'
-                  : 'bg-indigo-600 text-white'
-              }`}
-            >
-              {currentNoteCount}
-            </span>
-          ) : (
-            !showSubPage &&
-            hasCurrentNote && (
+          <button
+            type="button"
+            disabled={pastingImage}
+            onClick={async () => {
+              setPastingImage(true);
+              setShowAnnotations(true);
+              try {
+                await onPasteImageButton();
+              } finally {
+                setPastingImage(false);
+              }
+            }}
+            title="直接粘贴剪贴板图片到当前 PPT（也可直接按 Ctrl+V 或拖入本地图片）"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2 py-1 text-[11.5px] font-medium text-stone-700 transition-colors hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+          >
+            <ImagePlus className="h-3.5 w-3.5 shrink-0" />
+            <span>{pastingImage ? '贴图中' : '贴图'}</span>
+          </button>
+
+          <div className="mx-0.5 h-4 w-px bg-stone-300/80 dark:bg-slate-700" />
+
+          {/* AI & Notes Quick Trio (sits right beside Gemini's bottom input box!) */}
+          <button
+            type="button"
+            onClick={() => onToggleSelectMode(!selectMode)}
+            title={
+              selectMode
+                ? '拖拽框选公式或图表（按 ESC 退出）'
+                : '框选局部复制给右侧 AI（快捷键 S，或按住 Alt 直接拖拽）'
+            }
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-all ${
+              selectMode
+                ? 'border-amber-500 bg-amber-500 text-white shadow-2xs'
+                : 'border-stone-200 bg-white text-stone-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-amber-500'
+            }`}
+          >
+            <Crosshair className="h-3.5 w-3.5 shrink-0" />
+            <span>{selectMode ? '框选中' : '框选'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={copyingFull || !pdfDoc}
+            onClick={async () => {
+              setCopyingFull(true);
+              try {
+                await onCopyFullSlideImage();
+                setCopiedFullDone(true);
+                window.setTimeout(() => setCopiedFullDone(false), 1800);
+              } finally {
+                setCopyingFull(false);
+              }
+            }}
+            title="一键复制当前页高清图到剪贴板，去右侧 Gemini 按 Ctrl+V 提问"
+            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors disabled:opacity-50 ${
+              copiedFullDone
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
+                : 'border-stone-200 bg-white text-stone-700 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
+          >
+            {copiedFullDone ? (
+              <Check className="h-3.5 w-3.5 shrink-0" />
+            ) : (
+              <Copy className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>{copiedFullDone ? '已复制' : copyingFull ? '复制中' : '页图'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleSubPage}
+            title={
+              showSubPage
+                ? '收起本页问答笔记，给 PPT 最大空间（快捷键 N）'
+                : '展开本页问答笔记（快捷键 N）'
+            }
+            className={`relative inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-all ${
+              showSubPage
+                ? 'border-indigo-600 bg-indigo-600 text-white shadow-2xs hover:bg-indigo-700'
+                : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-500/40 dark:bg-indigo-500/15 dark:text-indigo-300'
+            }`}
+          >
+            <StickyNote className="h-3.5 w-3.5 shrink-0" />
+            <span>笔记</span>
+            {currentNoteCount > 0 ? (
               <span
-                className="absolute top-1 right-1 h-2 w-2 rounded-full bg-indigo-500"
-                title="本页已有笔记记录"
-              />
-            )
-          )}
-        </button>
+                className={`ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums ${
+                  showSubPage
+                    ? 'bg-amber-400 text-stone-950'
+                    : 'bg-indigo-600 text-white'
+                }`}
+              >
+                {currentNoteCount}
+              </span>
+            ) : (
+              !showSubPage &&
+              hasCurrentNote && (
+                <span
+                  className="ml-0.5 h-1.5 w-1.5 rounded-full bg-indigo-500"
+                  title="本页已有笔记记录"
+                />
+              )
+            )}
+          </button>
+        </div>
       </div>
     </div>
   );

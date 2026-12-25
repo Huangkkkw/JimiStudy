@@ -88,7 +88,7 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({ content, cla
   const normalizedBody = normalizeMarkdownForDisplay(body);
 
   return (
-    <div className={`study-markdown text-stone-800 dark:text-slate-200 ${className}`}>
+    <div className={`study-markdown ${className}`}>
       {reasoning && (
         <div className="mb-3 rounded-lg border border-stone-200 bg-stone-50/90 dark:border-slate-700/80 dark:bg-slate-800/50">
           <button

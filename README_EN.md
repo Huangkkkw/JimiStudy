@@ -46,24 +46,25 @@ Real courses span dozens of chapter decks. JimiStudy organizes everything cleanl
 
 ---
 
-### 2. Dual "Companion" × "Review" Layouts & Right-Edge Action Rail
+### 2. Dual "Companion" × "Review" Layouts + Direct On-Slide Text & Image Annotations
 
-Designed around the two real phases of studying — **asking AI alongside slides** and **full-screen distraction-free review**:
+Designed around the two real phases of studying — **asking AI alongside slides** and **full-screen distraction-free review** — plus direct on-slide markup:
 
 #### Companion Mode (Built for Side-by-Side Web AI)
-- **Maximized Slide Canvas**: Keeps the slide as large as possible with **mouse-wheel page flipping** and `Ctrl + Wheel` zooming;
-- **Ultra-Slim Right-Edge Quick Action Rail**: Vertically aligned right along the dividing border next to your browser's AI sidebar input box — **Crop Region (`框选`)**, **Copy Full Slide (`页图`)**, and **Notes Toggle (`笔记`)** are inches from your AI chat box;
-- **Minimal Footer Bar**: Page navigation, fit-to-screen zoom, pin visibility toggle, and expandable Speaker Notes.
+- **Full-Width Maximized Slide Canvas**: Zero wasted side columns — slides expand edge-to-edge with **mouse-wheel** and **arrow-key (`←` / `→` / `↑` / `↓`)** page flipping, plus `Ctrl + Wheel` zooming;
+- **Unified Compact Bottom Bar**: Page navigation, zoom, annotation visibility toggle, and Speaker Notes on the left; **Text (`文字`)**, **Paste Image (`贴图`)**, **Crop (`框选`)**, **Copy Slide (`页图`)**, and **Notes (`笔记`)** grouped on the right — aligned right beside your browser AI sidebar's bottom input box without stealing horizontal slide space;
+- **Direct On-Slide Text Boxes (`T`)**: Drag a rectangle directly on any slide — the **box width sets the wrap length** and the **box height sets the initial font size** (with a live `Aa` size preview), or single-click to start typing immediately. Includes a floating mini-toolbar for font size, bold, 5 ink colors, 4 background styles (transparent, frosted white, sticky yellow, soft indigo), drag-to-move, wrap-width drag handle, and corner scale handle;
+- **Direct On-Slide Image Stickers (`Ctrl + V` / `贴图` / Drag & Drop)**: Copy any diagram or screenshot and press `Ctrl + V` right on the slide (or click `贴图` / drop a local image file) to place an aspect-ratio-locked, movable, resizable image overlay persisted locally per slide.
 
-![Companion Mode with Region Pin](./docs/images/workspace-companion.png)
+![Companion Mode with Full-Width Slide, On-Slide Annotation and Unified Bottom Bar](./docs/images/workspace-companion.png)
 
 #### Review Mode (Full-Screen Review Without AI Sidebar)
 - One-click switch in the top header to **Left Slide + Right Wide Q&A Cards**;
-- Scrolling through slides automatically syncs the right panel to that slide's **Q1 / Q2 structured Q&A cards**;
+- Scrolling through slides syncs the right panel to that slide's **Q1 / Q2 structured Q&A cards**, styled with **editorial reading typography** (`65ch` optimal prose measure, generous `1.82` leading, clear heading proximity rhythm, book-style horizontal-rule tables, and restrained inline code styling);
 - Equations or diagrams cropped during study remain marked with **numbered pins (`①`, `②`)** directly on the slide — click any pin or card badge to jump between them;
-- Quick top-bar controls for **cross-chapter jumping**, mastery tagging (**Difficult / Review / Mastered**), and `Ctrl + K` in-deck search across slide text, Q&A cards, and speaker notes.
+- Quick top-bar controls for **cross-chapter jumping**, mastery tagging (**Difficult / Review / Mastered**), and `Ctrl + K` in-deck search across slide text, on-slide text annotations, Q&A cards, and speaker notes.
 
-![Review Mode: Slide + KaTeX Q&A Cards](./docs/images/workspace-review.png)
+![Review Mode: Slide + Editorial KaTeX Q&A Cards](./docs/images/workspace-review.png)
 
 ---
 
@@ -152,12 +153,15 @@ npm run dev
 
 | Shortcut | Action |
 | --- | --- |
-| `Mouse Wheel Up / Down` or `←` / `→` | Previous / next slide |
+| `Mouse Wheel` or `←` / `→` / `↑` / `↓` | Previous / next slide |
 | `Ctrl + Mouse Wheel` | Zoom slide canvas in / out |
+| `T` | Draw an on-slide text box (height = font size, width = wrap width) |
+| `Ctrl + V` (outside text inputs) | Paste a clipboard image directly onto the current slide |
 | `S` or `Alt + Drag` | Crop slide region (copy PNG + create linked pin) |
 | `N` | Toggle current slide's Q&A notes drawer |
-| `Ctrl + K` | Search across the entire deck (slide text, Q&A cards, speaker notes) |
-| `Esc` | Cancel region selection or close modal |
+| `Ctrl + K` | Search across the entire deck (slide text, on-slide notes, Q&A cards, speaker notes) |
+| `Delete` / `Backspace` | Delete selected on-slide text box or image overlay |
+| `Esc` | Cancel tool mode or close modal |
 
 ---
 

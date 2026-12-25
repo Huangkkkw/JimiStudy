@@ -242,15 +242,15 @@ export const NotesHub: React.FC<NotesHubProps> = ({
                       if (!selfTestMode) return;
                       setRevealedCardIds((prev) => ({ ...prev, [card.id]: !prev[card.id] }));
                     }}
-                    className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left ${
+                    className={`flex w-full items-start justify-between gap-2.5 px-4 py-3 text-left sm:px-5 ${
                       selfTestMode
                         ? 'cursor-pointer hover:bg-stone-100/80 dark:hover:bg-slate-800/70'
                         : 'cursor-default'
                     }`}
                   >
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 items-start gap-2.5">
                       {selfTestMode && (
-                        <span className="shrink-0 text-indigo-500">
+                        <span className="mt-0.5 shrink-0 text-indigo-500">
                           {hidden ? (
                             <ChevronRight className="h-4 w-4" />
                           ) : (
@@ -258,27 +258,27 @@ export const NotesHub: React.FC<NotesHubProps> = ({
                           )}
                         </span>
                       )}
-                      <span className="shrink-0 rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="mt-0.5 shrink-0 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-indigo-500/20 dark:text-indigo-300 dark:ring-indigo-500/30">
                         Q{cIdx + 1}
                       </span>
-                      <span className="text-sm font-bold text-stone-900 dark:text-slate-100">
+                      <span className="text-[15px] font-semibold leading-snug text-pretty text-stone-900 dark:text-slate-100">
                         {card.question}
                       </span>
                     </div>
                     {selfTestMode && (
-                      <span className="no-print shrink-0 text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                      <span className="no-print mt-0.5 shrink-0 text-xs font-medium text-indigo-600 dark:text-indigo-400">
                         {hidden ? '点击看答案' : '收起答案'}
                       </span>
                     )}
                   </button>
 
                   {!hidden && (
-                    <div className="border-t border-stone-200/70 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#171a21]">
+                    <div className="border-t border-stone-200/70 bg-white px-4 py-4 sm:px-5 sm:py-4.5 dark:border-slate-800 dark:bg-[#171a21]">
                       {card.cropImageUrl && (
                         <img
                           src={card.cropImageUrl}
                           alt="框选区域"
-                          className="mb-3 max-h-40 rounded-lg border border-stone-200 bg-white object-contain dark:border-slate-700"
+                          className="mb-3.5 max-h-40 rounded-lg border border-stone-200 bg-white object-contain dark:border-slate-700"
                         />
                       )}
                       <MarkdownRenderer content={card.answer} />

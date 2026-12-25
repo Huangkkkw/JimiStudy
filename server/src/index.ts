@@ -556,7 +556,7 @@ app.patch('/api/decks/:deckId/pages/:pageNumber', (req, res) => {
       return;
     }
     const current = getPageData(deckId, pageNumber);
-    const { note, mastery, extractedText, speakerNotes, pins, cards } = req.body as Partial<typeof current>;
+    const { note, mastery, extractedText, speakerNotes, pins, cards, overlays } = req.body as Partial<typeof current>;
 
     if (typeof note === 'string') current.note = note;
     if (mastery && ['none', 'difficult', 'review', 'mastered'].includes(mastery)) {
@@ -566,6 +566,7 @@ app.patch('/api/decks/:deckId/pages/:pageNumber', (req, res) => {
     if (typeof speakerNotes === 'string') current.speakerNotes = speakerNotes;
     if (Array.isArray(pins)) current.pins = pins;
     if (Array.isArray(cards)) current.cards = cards;
+    if (Array.isArray(overlays)) current.overlays = overlays;
 
     const result = savePageData(deckId, current);
     res.json(result);

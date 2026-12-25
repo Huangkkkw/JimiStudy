@@ -333,8 +333,12 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
         </div>
       )}
 
-      {/* Cards List */}
-      <div className="flex-1 space-y-3 overflow-y-auto px-3.5 py-3">
+      {/* Cards List (centered comfortable reading measure when panel is wide!) */}
+      <div
+        data-notes-scroll="1"
+        className="flex-1 overflow-y-auto px-4 py-3.5 sm:px-5"
+      >
+        <div className="mx-auto max-w-[780px] space-y-3.5">
         {cards.length === 0 && !legacyNote.trim() ? (
           <div
             tabIndex={0}
@@ -382,10 +386,10 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
                     onClick={() => {
                       if (!isEditing) toggleCollapse(card.id);
                     }}
-                    className="group flex cursor-pointer items-center justify-between gap-2 bg-stone-50/80 px-3.5 py-2.5 transition-colors hover:bg-stone-100/70 dark:bg-slate-800/50 dark:hover:bg-slate-800"
+                    className="group flex cursor-pointer items-start justify-between gap-3 bg-stone-50/55 px-4 py-3 transition-colors hover:bg-stone-100/60 sm:px-5 dark:bg-slate-800/40 dark:hover:bg-slate-800/75"
                   >
-                    <div className="flex min-w-0 flex-1 items-center gap-2">
-                      <span className="shrink-0 text-stone-400">
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <span className="mt-0.5 shrink-0 text-stone-400">
                         {isCollapsed ? (
                           <ChevronRight className="h-4 w-4" />
                         ) : (
@@ -393,7 +397,7 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
                         )}
                       </span>
 
-                      <span className="shrink-0 rounded-md bg-indigo-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                      <span className="mt-0.5 shrink-0 rounded-md bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-indigo-700 ring-1 ring-indigo-200/80 dark:bg-indigo-500/20 dark:text-indigo-300 dark:ring-indigo-500/30">
                         Q{idx + 1}
                       </span>
 
@@ -405,7 +409,7 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
                             onClickPinBadge(card.pinId!);
                           }}
                           title="点击高亮 PPT 上对应的框选位置"
-                          className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-amber-400/95 px-1.5 py-0.5 text-[10px] font-bold text-stone-950 hover:bg-amber-300"
+                          className="mt-0.5 inline-flex shrink-0 items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-300/70 hover:bg-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/40"
                         >
                           <MapPin className="h-2.5 w-2.5" />
                           {formatPinBadge(card.pinNumber)}
@@ -413,7 +417,7 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
                       )}
 
                       <h4
-                        className="min-w-0 flex-1 truncate text-[13.5px] font-bold text-stone-900 dark:text-slate-100"
+                        className="min-w-0 flex-1 line-clamp-2 text-[15px] font-semibold leading-snug text-pretty text-stone-900 dark:text-slate-100"
                         title={card.question}
                       >
                         {card.question}
@@ -422,7 +426,7 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
 
                     {/* Card Quick Actions */}
                     <div
-                      className="flex shrink-0 items-center gap-0.5 opacity-60 transition-opacity group-hover:opacity-100"
+                      className="flex shrink-0 items-center gap-0.5 opacity-55 transition-opacity group-hover:opacity-100"
                       onClick={(e) => e.stopPropagation()}
                     >
                       <button
@@ -502,9 +506,9 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
                     </div>
                   ) : (
                     !isCollapsed && (
-                      <div className="border-t border-stone-100 px-4 py-3 dark:border-slate-800/80">
+                      <div className="border-t border-stone-100/90 px-4 py-4 sm:px-5 sm:py-4.5 dark:border-slate-800/80">
                         {card.cropImageUrl && (
-                          <div className="mb-3">
+                          <div className="mb-3.5">
                             <img
                               src={card.cropImageUrl}
                               alt="框选区域截图"
@@ -547,13 +551,14 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
                     </button>
                   </div>
                 </div>
-                <div className="border-t border-stone-100 px-4 py-3 dark:border-slate-800/80">
+                <div className="border-t border-stone-100 px-4 py-4 sm:px-5 dark:border-slate-800/80">
                   <MarkdownRenderer content={legacyNote} />
                 </div>
               </article>
             )}
           </>
         )}
+        </div>
       </div>
     </div>
   );

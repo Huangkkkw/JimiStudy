@@ -157,7 +157,8 @@ export const SlideRail: React.FC<SlideRailProps> = ({
 
   const pages = Array.from({ length: pageCount }, (_, i) => i + 1).filter((p) => {
     const s = pageSummaries[p];
-    if (filter === 'noted') return Boolean(s?.hasNote || (s?.messageCount ?? 0) > 0);
+    if (filter === 'noted')
+      return Boolean(s?.hasNote || (s?.messageCount ?? 0) > 0 || (s?.overlayCount ?? 0) > 0);
     if (filter === 'difficult') return s?.mastery === 'difficult' || s?.mastery === 'review';
     return true;
   });

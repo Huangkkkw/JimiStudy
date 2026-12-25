@@ -29,6 +29,31 @@ export interface PinAnnotation {
   createdAt: string;
 }
 
+export type OverlayBgStyle = 'none' | 'paper' | 'yellow' | 'indigo';
+
+export interface SlideOverlay {
+  id: string;
+  type: 'text' | 'image';
+  /** Normalized 0..1 coordinates relative to slide width/height */
+  x: number;
+  y: number;
+  width: number;
+  /** For images: normalized height; for text: initial box height (auto-expands with lines) */
+  height: number;
+  /** Text annotation properties */
+  text?: string;
+  /** Normalized font size as fraction of slide height (e.g. 0.032 ≈ 22px on a 700px tall slide) */
+  fontSize?: number;
+  color?: string;
+  bgStyle?: OverlayBgStyle;
+  bold?: boolean;
+  /** Image annotation properties */
+  imageUrl?: string;
+  aspectRatio?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -61,6 +86,7 @@ export interface SlidePageData {
   cards: QaNoteCard[];
   messages: ChatMessage[];
   pins: PinAnnotation[];
+  overlays: SlideOverlay[];
   extractedText: string;
   speakerNotes: string;
   updatedAt: string;
@@ -72,6 +98,7 @@ export interface PageSummary {
   cardCount: number;
   messageCount: number;
   pinCount: number;
+  overlayCount?: number;
   hasSpeakerNotes: boolean;
 }
 

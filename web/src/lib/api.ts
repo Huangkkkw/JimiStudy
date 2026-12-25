@@ -167,7 +167,9 @@ export const api = {
   updatePage(
     deckId: string,
     pageNumber: number,
-    patch: Partial<Pick<SlidePageData, 'note' | 'mastery' | 'extractedText' | 'speakerNotes' | 'pins'>>
+    patch: Partial<
+      Pick<SlidePageData, 'note' | 'mastery' | 'extractedText' | 'speakerNotes' | 'pins' | 'overlays'>
+    >
   ): Promise<{ page: SlidePageData; summary: PageSummary }> {
     return jsonFetch(`/api/decks/${deckId}/pages/${pageNumber}`, {
       method: 'PATCH',
