@@ -724,10 +724,10 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         </div>
       )}
 
-      {/* Unified Compact Bottom Bar: Left Nav/Zoom/Annotations + Right Quick Actions (zero wasted side column, aligned with AI input box, clears bottom-right corner notch!) */}
+      {/* Unified Compact Bottom Bar: Left Nav/Zoom/Annotations + Right Quick Actions (clears expanded Chrome side-panel chip at bottom-right!) */}
       <div
         className={`flex h-10 shrink-0 items-center justify-between gap-2 border-t border-stone-200/80 bg-[#f3f1ec] pl-2.5 text-xs dark:border-slate-800 dark:bg-[#14171d] ${
-          rightEdgeClearance ? 'pr-11' : 'pr-2.5'
+          rightEdgeClearance ? 'pr-[184px]' : 'pr-2.5'
         }`}
       >
         {/* Left Cluster: Page Stepper, Zoom, Annotations Toggle, Speaker Notes */}
@@ -756,7 +756,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             </button>
           </div>
 
-          <div className="hidden shrink-0 items-center rounded-lg border border-stone-200 bg-white sm:flex dark:border-slate-700 dark:bg-slate-800">
+          <div className="hidden shrink-0 items-center rounded-lg border border-stone-200 bg-white lg:flex dark:border-slate-700 dark:bg-slate-800">
             <button
               type="button"
               onClick={() => stepZoom(-0.15)}

@@ -1444,7 +1444,7 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
                 speakerNotes={pageData?.speakerNotes || ''}
                 chatMode={chatMode}
                 showSubPage={showSubPage}
-                rightEdgeClearance={!(showSubPage && dockPosition === 'right')}
+                rightEdgeClearance={!showSubPage}
                 hasCurrentNote={Boolean(currentSummary?.hasNote)}
                 currentNoteCount={cardCount}
                 selectMode={selectMode}
