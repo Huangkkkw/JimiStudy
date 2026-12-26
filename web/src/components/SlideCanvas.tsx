@@ -482,7 +482,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         </div>
       )}
 
-      {/* Main Full-Width Maximized Slide Stage */}
+      {/* Main Full-Width Maximized Slide Stage Wrapper (holds floating bottom-right vertical 框选/页图 dock with zero width stolen!) */}
+      <div className="relative flex min-h-0 flex-1">
       <div
         ref={stageRef}
         onClick={() => {
@@ -717,6 +718,59 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         </div>
       </div>
 
+      {/* Floating Vertical Quick Dock: 框选 + 页图 (sits flush in bottom-right corner beside AI input box, steals 0px from PPT!) */}
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="absolute right-2.5 bottom-2.5 z-30 flex w-[46px] flex-col gap-1.5"
+      >
+        <button
+          type="button"
+          onClick={() => onToggleSelectMode(!selectMode)}
+          title={
+            selectMode
+              ? '拖拽框选公式或图表（按 ESC 退出）'
+              : '框选局部复制给右侧 AI（快捷键 S，或按住 Alt 直接拖拽）'
+          }
+          className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl border py-2 text-[10px] font-medium leading-tight shadow-md backdrop-blur-md transition-all ${
+            selectMode
+              ? 'border-amber-500 bg-amber-500 text-white'
+              : 'border-stone-200/90 bg-white/92 text-stone-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-200 dark:hover:border-amber-500'
+          }`}
+        >
+          <Crosshair className="h-4 w-4 shrink-0" />
+          <span>{selectMode ? '框选中' : '框选'}</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={copyingFull || !pdfDoc}
+          onClick={async () => {
+            setCopyingFull(true);
+            try {
+              await onCopyFullSlideImage();
+              setCopiedFullDone(true);
+              window.setTimeout(() => setCopiedFullDone(false), 1800);
+            } finally {
+              setCopyingFull(false);
+            }
+          }}
+          title="一键复制当前页高清图到剪贴板，去右侧 Gemini 按 Ctrl+V 提问"
+          className={`flex w-full flex-col items-center justify-center gap-0.5 rounded-xl border py-2 text-[10px] font-medium leading-tight shadow-md backdrop-blur-md transition-colors disabled:opacity-50 ${
+            copiedFullDone
+              ? 'border-emerald-300 bg-emerald-50/95 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/20 dark:text-emerald-300'
+              : 'border-stone-200/90 bg-white/92 text-stone-700 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-900/90 dark:text-slate-200'
+          }`}
+        >
+          {copiedFullDone ? (
+            <Check className="h-4 w-4 shrink-0" />
+          ) : (
+            <Copy className="h-4 w-4 shrink-0" />
+          )}
+          <span>{copiedFullDone ? '已复制' : copyingFull ? '...' : '页图'}</span>
+        </button>
+      </div>
+      </div>
+
       {/* Collapsible Speaker Notes Drawer */}
       {speakerNotes.trim().length > 0 && showSpeakerNotes && (
         <div className="max-h-28 shrink-0 overflow-y-auto border-t border-stone-200/80 bg-white/95 px-4 py-2 text-xs leading-relaxed text-stone-600 whitespace-pre-wrap dark:border-slate-800 dark:bg-[#171a21] dark:text-slate-300">
@@ -832,7 +886,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           )}
         </div>
 
-        {/* Right Cluster: On-Slide Annotate (文字 / 贴图) + AI & Notes Trio (框选 / 页图 / 笔记) */}
+        {/* Right Cluster: On-Slide Annotate (文字 / 贴图) + Notes Toggle (笔记) */}
         <div className="flex shrink-0 items-center gap-1.5">
           {/* Direct On-Slide Annotations */}
           <button
@@ -876,53 +930,6 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           </button>
 
           <div className="mx-0.5 h-4 w-px bg-stone-300/80 dark:bg-slate-700" />
-
-          {/* AI & Notes Quick Trio (sits right beside Gemini's bottom input box!) */}
-          <button
-            type="button"
-            onClick={() => onToggleSelectMode(!selectMode)}
-            title={
-              selectMode
-                ? '拖拽框选公式或图表（按 ESC 退出）'
-                : '框选局部复制给右侧 AI（快捷键 S，或按住 Alt 直接拖拽）'
-            }
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-all ${
-              selectMode
-                ? 'border-amber-500 bg-amber-500 text-white shadow-2xs'
-                : 'border-stone-200 bg-white text-stone-700 hover:border-amber-400 hover:text-amber-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-amber-500'
-            }`}
-          >
-            <Crosshair className="h-3.5 w-3.5 shrink-0" />
-            <span>{selectMode ? '框选中' : '框选'}</span>
-          </button>
-
-          <button
-            type="button"
-            disabled={copyingFull || !pdfDoc}
-            onClick={async () => {
-              setCopyingFull(true);
-              try {
-                await onCopyFullSlideImage();
-                setCopiedFullDone(true);
-                window.setTimeout(() => setCopiedFullDone(false), 1800);
-              } finally {
-                setCopyingFull(false);
-              }
-            }}
-            title="一键复制当前页高清图到剪贴板，去右侧 Gemini 按 Ctrl+V 提问"
-            className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11.5px] font-medium transition-colors disabled:opacity-50 ${
-              copiedFullDone
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-300'
-                : 'border-stone-200 bg-white text-stone-700 hover:border-indigo-300 hover:text-indigo-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-            }`}
-          >
-            {copiedFullDone ? (
-              <Check className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 shrink-0" />
-            )}
-            <span>{copiedFullDone ? '已复制' : copyingFull ? '复制中' : '页图'}</span>
-          </button>
 
           <button
             type="button"
