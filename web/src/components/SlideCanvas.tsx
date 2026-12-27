@@ -347,6 +347,31 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           viewport: cssVp,
         });
         await textLayerInstance.render();
+
+        // Deduplicate faux-bold overlapping spans emitted by Office / MathType PDFs
+        // (same text drawn twice ~0.5-2px apart causes double highlights and doubled chars like "ff", "xx")
+        if (!cancelled) {
+          const spans = Array.from(container.querySelectorAll('span'));
+          const kept: Array<{ text: string; left: number; top: number }> = [];
+          for (const span of spans) {
+            const txt = (span.textContent || '').trim();
+            if (!txt) continue;
+            const left = parseFloat(span.style.left || '');
+            const top = parseFloat(span.style.top || '');
+            if (Number.isNaN(left) || Number.isNaN(top)) continue;
+            const isFauxBoldDup = kept.some(
+              (k) =>
+                k.text === txt &&
+                Math.abs(k.left - left) < 0.35 &&
+                Math.abs(k.top - top) < 0.35
+            );
+            if (isFauxBoldDup) {
+              span.remove();
+            } else {
+              kept.push({ text: txt, left, top });
+            }
+          }
+        }
       } catch (err) {
         if (!cancelled) {
           const name = err instanceof Error ? err.name : '';
@@ -578,6 +603,18 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
               e.stopPropagation();
               if (selectedOverlayId) onSelectOverlay(null);
               if (editingOverlayId) onEditOverlay(null);
+            }}
+            onCopy={(e) => {
+              const sel = window.getSelection()?.toString();
+              if (!sel) return;
+              // Convert Unicode Mathematical Alphanumeric symbols (𝑺𝒙𝒇𝒏𝟐𝟎 -> Sxfn20) to standard text
+              const cleaned = sel
+                .replace(/[\u{1D400}-\u{1D7FF}]/gu, (ch) => ch.normalize('NFKC'))
+                .replace(/\uFFFD/g, '');
+              if (cleaned !== sel) {
+                e.preventDefault();
+                e.clipboardData.setData('text/plain', cleaned);
+              }
             }}
             onClick={(e) => e.stopPropagation()}
             className={`textLayer z-10 rounded-lg ${
