@@ -111,6 +111,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   onSnipSelectionToNote,
   onClickPin,
 }) => {
+  const stageOuterRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const textLayerRef = useRef<HTMLDivElement | null>(null);
@@ -144,13 +145,13 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const onChangePageRef = useRef(onChangePage);
   onChangePageRef.current = onChangePage;
 
-  // Track stage container resize for auto-fit (reclaims full stage width with slim padding!)
+  // Track non-scrolling outer stage wrapper resize for auto-fit (prevents scrollbar ResizeObserver oscillation loop!)
   useEffect(() => {
-    const el = stageRef.current;
+    const el = stageOuterRef.current;
     if (!el) return;
     const measure = () => {
-      const w = el.clientWidth - 16;
-      const h = el.clientHeight - 16;
+      const w = Math.floor(el.clientWidth - 20);
+      const h = Math.floor(el.clientHeight - 20);
       if (w > 40 && h > 40) {
         setStageSize((prev) =>
           Math.abs(prev.width - w) > 1 || Math.abs(prev.height - h) > 1
@@ -570,15 +571,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         </div>
       )}
 
-      {/* Main Full-Width Maximized Slide Stage Wrapper (holds floating bottom-right vertical 框选/页图 dock with zero width stolen!) */}
-      <div className="relative flex min-h-0 flex-1">
+      {/* Main Full-Width Maximized Slide Stage Wrapper (non-scrolling outer ref guarantees zero ResizeObserver scrollbar jitter!) */}
+      <div ref={stageOuterRef} className="relative flex min-h-0 flex-1 overflow-hidden">
       <div
         ref={stageRef}
         onClick={() => {
           if (selectedOverlayId) onSelectOverlay(null);
           if (editingOverlayId) onEditOverlay(null);
         }}
-        className="relative flex flex-1 items-center justify-center overflow-auto p-2"
+        className={`relative flex flex-1 items-center justify-center p-2 ${
+          zoom === 'fit' ? 'overflow-hidden' : 'overflow-auto'
+        }`}
       >
         <div
           className={`relative inline-block shrink-0 rounded-lg bg-white shadow-lg ring-1 transition-all ${
