@@ -5,6 +5,7 @@ import type { RegionRect } from '@shared/types';
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export type PDFDoc = pdfjsLib.PDFDocumentProxy;
+export const PdfTextLayer = pdfjsLib.TextLayer;
 
 export async function loadPdfDocument(url: string): Promise<PDFDoc> {
   const loadingTask = pdfjsLib.getDocument({

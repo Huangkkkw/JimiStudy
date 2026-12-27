@@ -242,7 +242,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                 height: `${overlay.height * 100}%`,
               }}
               className={`group absolute select-none rounded-md transition-shadow ${
-                interactive ? 'cursor-move' : 'pointer-events-none'
+                interactive ? 'pointer-events-auto cursor-move' : 'pointer-events-none'
               } ${
                 isSelected
                   ? 'z-30 ring-2 ring-indigo-500 shadow-lg'
@@ -334,7 +334,11 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
               minWidth: '54px',
             }}
             className={`group absolute rounded-md transition-shadow ${bgClass} ${
-              interactive ? (isEditing ? 'cursor-text' : 'cursor-move') : 'pointer-events-none'
+              interactive
+                ? isEditing
+                  ? 'pointer-events-auto cursor-text'
+                  : 'pointer-events-auto cursor-move'
+                : 'pointer-events-none'
             } ${
               isSelected || isEditing
                 ? 'z-30 ring-2 ring-indigo-500/90'

@@ -21,7 +21,7 @@ import {
   Type,
 } from 'lucide-react';
 import type { ChatMode, PinAnnotation, RegionRect, SlideOverlay } from '@shared/types';
-import { renderRegionCropToDataUrl, type PDFDoc } from '../lib/pdf';
+import { PdfTextLayer, renderRegionCropToDataUrl, type PDFDoc } from '../lib/pdf';
 import { SlideOverlayLayer } from './SlideOverlayLayer';
 
 export interface PendingSelection {
@@ -113,9 +113,11 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textLayerRef = useRef<HTMLDivElement | null>(null);
   const overlayRef = useRef<HTMLDivElement | null>(null);
 
   const [zoom, setZoom] = useState<'fit' | number>('fit');
+  const [altHeld, setAltHeld] = useState(false);
   const [stageSize, setStageSize] = useState({ width: 800, height: 540 });
   const [basePageSize, setBasePageSize] = useState({ width: 960, height: 540 });
   const [rendering, setRendering] = useState(false);
@@ -232,6 +234,25 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     };
   }, []);
 
+  // Track Alt key so Alt+Drag switches cleanly from text selection to instant region cropping
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') setAltHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 'Alt') setAltHeld(false);
+    };
+    const onBlur = () => setAltHeld(false);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
   // Compute target display size synchronously for 60fps instant resize
   const cssScale =
     zoom === 'fit'
@@ -306,6 +327,48 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       }
     };
   }, [pdfDoc, pageNumber, zoom, stageSize.width, stageSize.height, basePageSize.width, basePageSize.height]);
+
+  // Render PDF.js TextLayer on top of canvas so users can directly highlight & Ctrl+C copy text on slides!
+  useEffect(() => {
+    if (!pdfDoc || !textLayerRef.current) return;
+    let cancelled = false;
+    let textLayerInstance: InstanceType<typeof PdfTextLayer> | null = null;
+    const container = textLayerRef.current;
+
+    (async () => {
+      try {
+        const page = await pdfDoc.getPage(pageNumber);
+        if (cancelled) return;
+        const cssVp = page.getViewport({ scale: cssScale });
+        container.replaceChildren();
+        textLayerInstance = new PdfTextLayer({
+          textContentSource: page.streamTextContent(),
+          container,
+          viewport: cssVp,
+        });
+        await textLayerInstance.render();
+      } catch (err) {
+        if (!cancelled) {
+          const name = err instanceof Error ? err.name : '';
+          if (name !== 'AbortException' && name !== 'RenderingCancelledException') {
+            console.warn('[SlideCanvas] TextLayer error:', err);
+          }
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      try {
+        textLayerInstance?.cancel();
+      } catch {
+        // ignore
+      }
+      container.replaceChildren();
+    };
+  }, [pdfDoc, pageNumber, cssScale]);
+
+  const drawingMode = selectMode || textMode || altHeld;
 
   const getNormalizedPoint = (clientX: number, clientY: number): { x: number; y: number } | null => {
     if (!overlayRef.current) return null;
@@ -501,9 +564,26 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
           style={{
             width: renderedSize.width || 'auto',
             height: renderedSize.height || 'auto',
+            ['--total-scale-factor' as string]: cssScale,
+            ['--scale-round-x' as string]: '1px',
+            ['--scale-round-y' as string]: '1px',
           }}
         >
           <canvas ref={canvasRef} className="block h-full w-full rounded-lg" />
+
+          {/* Native PDF.js Selectable Text Layer (drag-select & Ctrl+C copy directly on the slide!) */}
+          <div
+            ref={textLayerRef}
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              if (selectedOverlayId) onSelectOverlay(null);
+              if (editingOverlayId) onEditOverlay(null);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className={`textLayer z-10 rounded-lg ${
+              drawingMode ? 'pointer-events-none select-none' : 'pointer-events-auto select-text'
+            }`}
+          />
 
           {rendering && !renderedSize.width && (
             <div className="flex h-96 w-[640px] items-center justify-center text-stone-400">
@@ -517,12 +597,12 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className={`absolute inset-0 rounded-lg ${
-              textMode
-                ? 'cursor-text bg-indigo-950/[0.03]'
-                : selectMode
-                  ? 'cursor-crosshair bg-amber-950/[0.04]'
-                  : ''
+            className={`absolute inset-0 z-20 rounded-lg ${
+              drawingMode
+                ? textMode && !altHeld
+                  ? 'pointer-events-auto cursor-text bg-indigo-950/[0.03]'
+                  : 'pointer-events-auto cursor-crosshair bg-amber-950/[0.04]'
+                : 'pointer-events-none'
             }`}
           >
             {/* Saved On-Slide Text & Image Annotations */}
@@ -563,7 +643,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                       width: `${pin.rect.width * 100}%`,
                       height: `${pin.rect.height * 100}%`,
                     }}
-                    className={`group absolute cursor-pointer rounded-md border-2 transition-all ${
+                    className={`pointer-events-auto group absolute cursor-pointer rounded-md border-2 transition-all ${
                       isHighlighted
                         ? 'pin-highlight-pulse z-20 border-amber-500 bg-amber-400/20'
                         : 'z-10 border-amber-500/75 bg-amber-300/10 hover:border-amber-500 hover:bg-amber-400/20'
@@ -618,7 +698,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                       ? `${Math.max(2, pendingSelection.rect.y * 100 - 12)}%`
                       : `${Math.min(92, (pendingSelection.rect.y + pendingSelection.rect.height) * 100 + 2)}%`,
                 }}
-                className="absolute z-40 flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
+                className="pointer-events-auto absolute z-40 flex flex-wrap items-center gap-1 rounded-xl border border-stone-200 bg-white/95 p-1.5 text-xs shadow-xl backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95"
               >
                 {chatMode === 'web' ? (
                   <button
