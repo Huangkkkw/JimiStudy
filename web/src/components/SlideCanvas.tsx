@@ -453,23 +453,34 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     const height = Math.abs(end.y - start.y);
 
     if (kind === 'text') {
-      if (width < 0.025 && height < 0.018) {
-        // Single-click quick text box with sensible default wrap width & font size
-        const defaultW = 0.28;
-        const clampedX = Math.max(0.02, Math.min(start.x, 1 - defaultW - 0.02));
-        const clampedY = Math.max(0.02, Math.min(start.y, 0.88));
+      const dragPxW = width * Math.max(renderedSize.width, 1);
+      const dragPxH = height * Math.max(renderedSize.height, 1);
+
+      if (dragPxW < 8 && dragPxH < 8) {
+        // True single-click (no drag): drop a comfortable default text box at click point
+        const defaultW = 0.24;
+        const clampedX = Math.max(0.01, Math.min(start.x, 1 - defaultW - 0.01));
+        const clampedY = Math.max(0.01, Math.min(start.y, 0.9));
         onCreateTextOverlay({
           x: clampedX,
           y: clampedY,
           width: defaultW,
-          fontSize: 0.03,
+          fontSize: 0.028,
         });
       } else {
-        // Drag box: box width = wrap width, box height = initial font size!
-        const finalWidth = Math.max(0.12, Math.min(0.92, width));
-        const finalFont = Math.max(0.018, Math.min(0.09, Number((height * 0.62).toFixed(4))));
+        // 1:1 WYSIWYG drag box:
+        // - Height directly maps to font size so 1 line (line-height 1.25 + 4px padding) equals the exact drawn height
+        // - Width directly sets the wrap width with exact match to what the user drew
+        const effectiveH = Math.max(dragPxH, 14);
+        const targetFontPx = Math.max(10, Math.min(96, (effectiveH - 4) / 1.25));
+        const finalFont = Number((targetFontPx / Math.max(renderedSize.height, 1)).toFixed(4));
+        const minWidthPx = Math.max(24, targetFontPx + 10);
+        const finalWidth = Math.max(
+          minWidthPx / Math.max(renderedSize.width, 1),
+          Math.min(0.96, width)
+        );
         const clampedX = Math.max(0, Math.min(x, 1 - finalWidth));
-        const clampedY = Math.max(0, Math.min(y, 0.92));
+        const clampedY = Math.max(0, Math.min(y, 0.95));
         onCreateTextOverlay({
           x: clampedX,
           y: clampedY,
@@ -506,22 +517,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       : null;
 
   const displayRect = activeDragRect || pendingSelection?.rect || null;
+  const previewDragPxH =
+    dragKind === 'text' && activeDragRect ? activeDragRect.height * Math.max(renderedSize.height, 1) : 0;
+  const previewDragPxW =
+    dragKind === 'text' && activeDragRect ? activeDragRect.width * Math.max(renderedSize.width, 1) : 0;
   const previewTextFontPx =
-    dragKind === 'text' && activeDragRect
-      ? Math.max(
-          12,
-          Math.min(
-            64,
-            Math.round(
-              Math.max(0.018, Math.min(0.09, activeDragRect.height * 0.62)) *
-                Math.max(renderedSize.height, 360)
-            )
-          )
-        )
+    dragKind === 'text' && activeDragRect && (previewDragPxW >= 8 || previewDragPxH >= 8)
+      ? Math.max(10, Math.min(96, Math.round((Math.max(previewDragPxH, 14) - 4) / 1.25)))
       : 0;
   const previewTextWidthPx =
-    dragKind === 'text' && activeDragRect
-      ? Math.round(Math.max(0.12, activeDragRect.width) * Math.max(renderedSize.width, 400))
+    dragKind === 'text' && activeDragRect && previewTextFontPx > 0
+      ? Math.round(Math.max(previewDragPxW, previewTextFontPx + 10))
       : 0;
 
   const totalAnnotations = pins.length + overlays.length;
@@ -725,15 +731,27 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                 }`}
               >
                 {dragKind === 'text' && previewTextFontPx > 0 && (
-                  <div
-                    className={`absolute left-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm ${
-                      displayRect.y < 0.08 ? 'top-full mt-1' : 'bottom-full mb-1'
-                    }`}
-                  >
-                    <span>字号 {previewTextFontPx}px</span>
-                    <span className="opacity-65">·</span>
-                    <span>行宽 {previewTextWidthPx}px</span>
-                  </div>
+                  <>
+                    <div
+                      className={`absolute left-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm ${
+                        displayRect.y < 0.08 ? 'top-full mt-1' : 'bottom-full mb-1'
+                      }`}
+                    >
+                      <span>字号 {previewTextFontPx}px</span>
+                      <span className="opacity-65">·</span>
+                      <span>行宽 {previewTextWidthPx}px</span>
+                    </div>
+                    {previewDragPxW >= previewTextFontPx + 4 && (
+                      <div className="flex h-full w-full items-center overflow-hidden px-1 py-0.5">
+                        <span
+                          style={{ fontSize: `${previewTextFontPx}px`, lineHeight: 1.25 }}
+                          className="whitespace-nowrap font-normal text-indigo-700/45 select-none"
+                        >
+                          {previewDragPxW >= previewTextFontPx * 4.2 ? '示例文字 Aa' : '字'}
+                        </span>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}

@@ -123,7 +123,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
     const onMove = (ev: PointerEvent) => {
       if (slideWidth <= 0) return;
       const dx = (ev.clientX - startX) / slideWidth;
-      const nextW = clamp(origW + dx, 0.08, 1 - overlay.x);
+      const nextW = clamp(origW + dx, 0.035, 1 - overlay.x);
       latestPatch = { width: nextW };
       onChangeOverlay(overlay.id, latestPatch, false);
     };
@@ -144,15 +144,15 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const origW = overlay.width;
-    const origFont = overlay.fontSize ?? 0.03;
+    const origFont = overlay.fontSize ?? 0.028;
     let latestPatch: Partial<SlideOverlay> | null = null;
 
     const onMove = (ev: PointerEvent) => {
       if (slideWidth <= 0 || slideHeight <= 0) return;
       const dx = (ev.clientX - startX) / slideWidth;
       const dy = (ev.clientY - startY) / slideHeight;
-      const nextW = clamp(origW + dx, 0.08, 1 - overlay.x);
-      const nextFont = clamp(origFont + dy * 0.55, 0.016, 0.11);
+      const nextW = clamp(origW + dx, 0.035, 1 - overlay.x);
+      const nextFont = clamp(origFont + dy * 0.8, 0.014, 0.16);
       latestPatch = { width: nextW, fontSize: Number(nextFont.toFixed(4)) };
       onChangeOverlay(overlay.id, latestPatch, false);
     };
@@ -308,8 +308,8 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
         }
 
         // Text Overlay
-        const fontScale = overlay.fontSize ?? 0.03;
-        const fontPx = Math.max(11, Math.min(72, Math.round(fontScale * Math.max(slideHeight, 360))));
+        const fontScale = overlay.fontSize ?? 0.028;
+        const fontPx = Math.max(10, Math.min(96, Math.round(fontScale * Math.max(slideHeight, 360))));
         const color = overlay.color || '#dc2626';
         const bgClass = getBgClass(overlay.bgStyle);
 
@@ -338,7 +338,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
               left: `${overlay.x * 100}%`,
               top: `${overlay.y * 100}%`,
               width: `${overlay.width * 100}%`,
-              minWidth: '54px',
+              minWidth: '24px',
             }}
             className={`group absolute rounded-md transition-shadow ${bgClass} ${
               interactive
@@ -392,7 +392,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const next = clamp(Number((fontScale - 0.004).toFixed(4)), 0.016, 0.11);
+                      const next = clamp(Number((fontScale - 0.004).toFixed(4)), 0.014, 0.16);
                       onChangeOverlay(overlay.id, { fontSize: next }, true);
                     }}
                     title="减小字号"
@@ -406,7 +406,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const next = clamp(Number((fontScale + 0.004).toFixed(4)), 0.016, 0.11);
+                      const next = clamp(Number((fontScale + 0.004).toFixed(4)), 0.014, 0.16);
                       onChangeOverlay(overlay.id, { fontSize: next }, true);
                     }}
                     title="增大字号"
@@ -480,21 +480,21 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
               </div>
             )}
 
-            {/* Text Content or Inline Auto-Growing Textarea */}
-            <div className="px-1.5 py-1">
+            {/* Text Content or Inline Auto-Growing Textarea (line-height 1.25 + py-0.5 matches drawn box height 1:1!) */}
+            <div className="px-1 py-0.5">
               {isEditing ? (
                 <textarea
                   ref={textareaRef}
                   data-ignore-smart-paste="1"
                   value={overlay.text || ''}
-                  placeholder="输入批注文字..."
+                  placeholder="输入文字..."
                   rows={1}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => {
                     const el = e.currentTarget;
                     el.style.height = 'auto';
-                    el.style.height = `${Math.max(el.scrollHeight, fontPx * 1.45)}px`;
+                    el.style.height = `${Math.max(el.scrollHeight, Math.round(fontPx * 1.25))}px`;
                     onChangeOverlay(overlay.id, { text: el.value }, false);
                   }}
                   onKeyDown={(e) => {
@@ -521,7 +521,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                   }}
                   style={{
                     fontSize: `${fontPx}px`,
-                    lineHeight: 1.45,
+                    lineHeight: 1.25,
                     color,
                     fontWeight: overlay.bold ? 600 : 400,
                   }}
@@ -531,14 +531,14 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                 <div
                   style={{
                     fontSize: `${fontPx}px`,
-                    lineHeight: 1.45,
+                    lineHeight: 1.25,
                     color,
                     fontWeight: overlay.bold ? 600 : 400,
                   }}
                   className="whitespace-pre-wrap break-words select-none"
                 >
                   {overlay.text || (
-                    <span className="italic opacity-45">双击输入文字...</span>
+                    <span className="italic opacity-45">点击输入...</span>
                   )}
                 </div>
               )}
