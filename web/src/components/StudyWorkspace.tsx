@@ -151,6 +151,8 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
   const [textMode, setTextMode] = useState(false);
   const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
   const [editingOverlayId, setEditingOverlayId] = useState<string | null>(null);
+  const editingOverlayIdRef = useRef<string | null>(null);
+  editingOverlayIdRef.current = editingOverlayId;
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null);
   const [attachedSelection, setAttachedSelection] = useState<PendingSelection | null>(null);
   const [highlightedPinId, setHighlightedPinId] = useState<string | null>(null);
@@ -437,6 +439,32 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
     [commitOverlays]
   );
 
+  // Unified edit-state setter: exiting text edit auto-discards empty boxes & commits non-empty text immediately
+  const handleSetEditingOverlay = useCallback(
+    (nextId: string | null) => {
+      const prevId = editingOverlayIdRef.current;
+      if (prevId && prevId !== nextId) {
+        const cur = pageDataRef.current;
+        const prevOv = cur?.overlays?.find((o) => o.id === prevId);
+        if (cur && prevOv && prevOv.type === 'text') {
+          if (!(prevOv.text || '').trim()) {
+            const filtered = cur.overlays.filter((o) => o.id !== prevId);
+            const nextPage: SlidePageData = { ...cur, overlays: filtered };
+            pageDataRef.current = nextPage;
+            setPageData(nextPage);
+            setSelectedOverlayId((s) => (s === prevId ? null : s));
+            void commitOverlays(cur.pageNumber, filtered);
+          } else {
+            void commitOverlays(cur.pageNumber, cur.overlays);
+          }
+        }
+      }
+      editingOverlayIdRef.current = nextId;
+      setEditingOverlayId(nextId);
+    },
+    [commitOverlays]
+  );
+
   const addImageBlobAsOverlay = useCallback(
     async (blob: Blob, dropPos?: { x: number; y: number }) => {
       const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -554,7 +582,7 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
         else if (pendingSelection) setPendingSelection(null);
         else if (textMode) setTextMode(false);
         else if (selectMode) setSelectMode(false);
-        else if (editingOverlayId) setEditingOverlayId(null);
+        else if (editingOverlayId) handleSetEditingOverlay(null);
         else if (selectedOverlayId) setSelectedOverlayId(null);
         return;
       }
@@ -611,6 +639,7 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
     editingOverlayId,
     handleChangePage,
     handleDeleteOverlay,
+    handleSetEditingOverlay,
     pendingSelection,
     selectMode,
     selectedOverlayId,
@@ -1463,7 +1492,7 @@ export const StudyWorkspace: React.FC<StudyWorkspaceProps> = ({
                   setTextMode(val);
                 }}
                 onSelectOverlay={setSelectedOverlayId}
-                onEditOverlay={setEditingOverlayId}
+                onEditOverlay={handleSetEditingOverlay}
                 onCreateTextOverlay={handleCreateTextOverlay}
                 onUpdateOverlay={handleUpdateOverlay}
                 onDeleteOverlay={handleDeleteOverlay}

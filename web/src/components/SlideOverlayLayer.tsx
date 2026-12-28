@@ -61,16 +61,19 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Auto-focus & auto-grow textarea when entering inline text editing
+  // Auto-focus & auto-grow textarea reliably on next frame when entering inline text editing
   useEffect(() => {
-    if (!editingId || !textareaRef.current) return;
-    const el = textareaRef.current;
-    el.focus();
-    // Place cursor at end
-    const len = el.value.length;
-    el.setSelectionRange(len, len);
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, 24)}px`;
+    if (!editingId) return;
+    const raf = window.requestAnimationFrame(() => {
+      const el = textareaRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+      el.style.height = 'auto';
+      el.style.height = `${Math.max(el.scrollHeight, 24)}px`;
+    });
+    return () => window.cancelAnimationFrame(raf);
   }, [editingId]);
 
   const startMove = (e: React.PointerEvent, overlay: SlideOverlay) => {
@@ -320,6 +323,10 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
               if (!interactive) return;
               e.stopPropagation();
               onSelect(overlay.id);
+              // If an empty text box was clicked, jump straight into editing
+              if (!isEditing && !(overlay.text || '').trim()) {
+                onStartEdit(overlay.id);
+              }
             }}
             onDoubleClick={(e) => {
               if (!interactive) return;

@@ -135,6 +135,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
   const [dragKind, setDragKind] = useState<'select' | 'text' | null>(null);
   const [dragStart, setDragStart] = useState<{ x: number; y: number } | null>(null);
   const [dragCurrent, setDragCurrent] = useState<{ x: number; y: number } | null>(null);
+  // Suppress the synthetic `click` that browsers fire right after `pointerup` so newly created text boxes stay focused!
+  const suppressStageClickUntilRef = useRef<number>(0);
 
   // Mouse-wheel slide flipping refs (smooth for both notched wheels and laptop trackpads)
   const wheelLockUntilRef = useRef<number>(0);
@@ -443,6 +445,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
     setDragKind(null);
     setDragStart(null);
     setDragCurrent(null);
+    suppressStageClickUntilRef.current = Date.now() + 260;
 
     const x = Math.min(start.x, end.x);
     const y = Math.min(start.y, end.y);
@@ -463,8 +466,8 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
         });
       } else {
         // Drag box: box width = wrap width, box height = initial font size!
-        const finalWidth = Math.max(0.08, Math.min(0.92, width));
-        const finalFont = Math.max(0.018, Math.min(0.095, Number((height * 0.66).toFixed(4))));
+        const finalWidth = Math.max(0.12, Math.min(0.92, width));
+        const finalFont = Math.max(0.018, Math.min(0.09, Number((height * 0.62).toFixed(4))));
         const clampedX = Math.max(0, Math.min(x, 1 - finalWidth));
         const clampedY = Math.max(0, Math.min(y, 0.92));
         onCreateTextOverlay({
@@ -508,13 +511,17 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       ? Math.max(
           12,
           Math.min(
-            68,
+            64,
             Math.round(
-              Math.max(0.018, Math.min(0.095, activeDragRect.height * 0.66)) *
+              Math.max(0.018, Math.min(0.09, activeDragRect.height * 0.62)) *
                 Math.max(renderedSize.height, 360)
             )
           )
         )
+      : 0;
+  const previewTextWidthPx =
+    dragKind === 'text' && activeDragRect
+      ? Math.round(Math.max(0.12, activeDragRect.width) * Math.max(renderedSize.width, 400))
       : 0;
 
   const totalAnnotations = pins.length + overlays.length;
@@ -576,6 +583,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
       <div
         ref={stageRef}
         onClick={() => {
+          if (Date.now() < suppressStageClickUntilRef.current) return;
           if (selectedOverlayId) onSelectOverlay(null);
           if (editingOverlayId) onEditOverlay(null);
         }}
@@ -604,6 +612,7 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
             ref={textLayerRef}
             onMouseDown={(e) => {
               e.stopPropagation();
+              if (Date.now() < suppressStageClickUntilRef.current) return;
               if (selectedOverlayId) onSelectOverlay(null);
               if (editingOverlayId) onEditOverlay(null);
             }}
@@ -709,19 +718,22 @@ export const SlideCanvas: React.FC<SlideCanvasProps> = ({
                   width: `${displayRect.width * 100}%`,
                   height: `${displayRect.height * 100}%`,
                 }}
-                className={`pointer-events-none absolute z-30 flex items-center justify-start overflow-hidden rounded-md border-2 border-dashed px-1.5 shadow-[0_0_0_1px_rgba(255,255,255,0.8)] ${
+                className={`pointer-events-none absolute z-30 rounded-md border-2 border-dashed shadow-[0_0_0_1px_rgba(255,255,255,0.85)] ${
                   dragKind === 'text'
                     ? 'border-indigo-500 bg-indigo-500/10'
                     : 'border-amber-500 bg-amber-500/12'
                 }`}
               >
                 {dragKind === 'text' && previewTextFontPx > 0 && (
-                  <span
-                    style={{ fontSize: `${previewTextFontPx}px`, lineHeight: 1.1 }}
-                    className="truncate font-semibold text-indigo-700/75 select-none"
+                  <div
+                    className={`absolute left-0 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-indigo-600 px-2 py-0.5 text-[11px] font-medium text-white shadow-sm ${
+                      displayRect.y < 0.08 ? 'top-full mt-1' : 'bottom-full mb-1'
+                    }`}
                   >
-                    Aa {previewTextFontPx}px
-                  </span>
+                    <span>字号 {previewTextFontPx}px</span>
+                    <span className="opacity-65">·</span>
+                    <span>行宽 {previewTextWidthPx}px</span>
+                  </div>
                 )}
               </div>
             )}
