@@ -70,6 +70,7 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const pasteInputRef = useRef<HTMLInputElement | null>(null);
+  const pastingLockRef = useRef(false);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
 
   useEffect(() => {
@@ -94,17 +95,23 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
   };
 
   const handleParsedPairs = async (html: string, plain: string) => {
+    if (pastingLockRef.current) return;
     const { pairs, usedHtmlLatex } = parseClipboardToQaPairs({ html, plain, pageNumber });
     if (pairs.length === 0) {
       showTempFeedback('剪贴板里没有检测到有效文字，请先复制 Gemini 的问答内容');
       return;
     }
-    await onAddCards(pairs, 'Gemini 网页版');
-    showTempFeedback(
-      pairs.length > 1
-        ? `已自动拆分为 ${pairs.length} 张问答卡片${usedHtmlLatex ? '（已还原 LaTeX 公式）' : ''}`
-        : `已生成问答卡片${usedHtmlLatex ? '（已还原 LaTeX 公式）' : ''}`
-    );
+    pastingLockRef.current = true;
+    try {
+      await onAddCards(pairs, 'Gemini 网页版');
+      showTempFeedback(
+        pairs.length > 1
+          ? `已自动拆分为 ${pairs.length} 张问答卡片${usedHtmlLatex ? '（已还原 LaTeX 公式）' : ''}`
+          : `已生成问答卡片${usedHtmlLatex ? '（已还原 LaTeX 公式）' : ''}`
+      );
+    } finally {
+      pastingLockRef.current = false;
+    }
   };
 
   // Direct Ctrl+V paste handler (reads native text/html + text/plain without needing permission prompts!)
@@ -118,6 +125,7 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
     if (!html && !plain) return;
 
     e.preventDefault();
+    e.stopPropagation();
     if (pasteInputRef.current) pasteInputRef.current.value = '';
     await handleParsedPairs(html, plain);
   };
@@ -217,12 +225,11 @@ export const QaNotesPanel: React.FC<QaNotesPanelProps> = ({
           <span>粘贴问答卡片</span>
         </button>
 
-        {/* Direct Ctrl+V Receiver Input (Zero permission prompts, reads rich text/html!) */}
+        {/* Direct Ctrl+V Receiver Input (Zero permission prompts, reads rich text/html via container onPaste!) */}
         <input
           ref={pasteInputRef}
           type="text"
           readOnly
-          onPaste={(e) => void handleNativePaste(e)}
           placeholder="点此按 Ctrl+V 粘贴 Gemini 问答（自动还原公式并拆卡）"
           className="min-w-[160px] flex-1 cursor-text rounded-lg border border-dashed border-indigo-300/80 bg-white px-2.5 py-1.5 text-xs text-stone-600 placeholder:text-stone-400 focus:border-indigo-500 focus:outline-none dark:border-indigo-500/40 dark:bg-slate-900 dark:text-slate-200"
         />
