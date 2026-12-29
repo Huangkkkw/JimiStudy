@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Bold, GripHorizontal, Minus, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bold, GripHorizontal, Minus, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import type { OverlayBgStyle, SlideOverlay } from '@shared/types';
 
 interface SlideOverlayLayerProps {
@@ -170,11 +170,12 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
   const startResizeImage = (
     e: React.PointerEvent,
     overlay: SlideOverlay,
-    corner: 'se' | 'sw' | 'ne' | 'nw'
+    handle: 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'e' | 'w'
   ) => {
     e.stopPropagation();
     e.preventDefault();
     const startX = e.clientX;
+    const startY = e.clientY;
     const origX = overlay.x;
     const origY = overlay.y;
     const origW = overlay.width;
@@ -185,27 +186,58 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
         ? (origW * slideWidth) / (origH * slideHeight)
         : 1.4);
 
+    const hasW = handle.includes('w');
+    const hasE = handle.includes('e');
+    const hasN = handle.includes('n');
+    const hasS = handle.includes('s');
+    const isCorner = (hasW || hasE) && (hasN || hasS);
+
     let latestPatch: Partial<SlideOverlay> | null = null;
 
     const onMove = (ev: PointerEvent) => {
       if (slideWidth <= 0 || slideHeight <= 0) return;
       const dx = (ev.clientX - startX) / slideWidth;
-      const dirX = corner === 'se' || corner === 'ne' ? 1 : -1;
-      const rawW = origW + dx * dirX;
-      const maxW = dirX === 1 ? 1 - origX : origX + origW;
-      let nextW = clamp(rawW, 0.06, Math.max(0.06, maxW));
-      let nextH = (nextW * slideWidth) / (ratio * slideHeight);
+      const dy = (ev.clientY - startY) / slideHeight;
 
-      if (nextH > 0.92) {
-        nextH = 0.92;
-        nextW = (nextH * slideHeight * ratio) / slideWidth;
+      const minW = 0.04;
+      const minH = 0.04;
+
+      let nextX = origX;
+      let nextY = origY;
+      let nextW = origW;
+      let nextH = origH;
+
+      // Hold Shift on a corner handle to lock original aspect ratio; otherwise stretch freely!
+      if (isCorner && ev.shiftKey) {
+        const dirX = hasE ? 1 : -1;
+        const maxW = hasE ? 1 - origX : origX + origW;
+        nextW = clamp(origW + dx * dirX, minW, Math.max(minW, maxW));
+        nextH = (nextW * slideWidth) / (ratio * slideHeight);
+
+        const maxH = hasS ? 1 - origY : origY + origH;
+        if (nextH > maxH) {
+          nextH = Math.max(minH, maxH);
+          nextW = (nextH * slideHeight * ratio) / slideWidth;
+        }
+        nextX = hasE ? origX : clamp(origX + (origW - nextW), 0, 1 - nextW);
+        nextY = hasS ? origY : clamp(origY + (origH - nextH), 0, 1 - nextH);
+      } else {
+        if (hasE) {
+          nextW = clamp(origW + dx, minW, 1 - origX);
+        } else if (hasW) {
+          const maxLeft = origX + origW - minW;
+          nextX = clamp(origX + dx, 0, maxLeft);
+          nextW = origX + origW - nextX;
+        }
+
+        if (hasS) {
+          nextH = clamp(origH + dy, minH, 1 - origY);
+        } else if (hasN) {
+          const maxTop = origY + origH - minH;
+          nextY = clamp(origY + dy, 0, maxTop);
+          nextH = origY + origH - nextY;
+        }
       }
-
-      const nextX = dirX === 1 ? origX : clamp(origX + (origW - nextW), 0, 1 - nextW);
-      const nextY =
-        corner === 'ne' || corner === 'nw'
-          ? clamp(origY + (origH - nextH), 0, 1 - nextH)
-          : clamp(origY, 0, Math.max(0, 1 - nextH));
 
       latestPatch = { x: nextX, y: nextY, width: nextW, height: nextH };
       onChangeOverlay(overlay.id, latestPatch, false);
@@ -219,6 +251,19 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
 
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  };
+
+  const resetImageAspectRatio = (overlay: SlideOverlay) => {
+    if (!overlay.aspectRatio || slideWidth <= 0 || slideHeight <= 0) return;
+    let nextW = overlay.width;
+    let nextH = (nextW * slideWidth) / (overlay.aspectRatio * slideHeight);
+    if (nextH > 0.9) {
+      nextH = 0.9;
+      nextW = (nextH * slideHeight * overlay.aspectRatio) / slideWidth;
+    }
+    const nextX = clamp(overlay.x, 0, Math.max(0, 1 - nextW));
+    const nextY = clamp(overlay.y, 0, Math.max(0, 1 - nextH));
+    onChangeOverlay(overlay.id, { x: nextX, y: nextY, width: nextW, height: nextH }, true);
   };
 
   return (
@@ -257,7 +302,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                   src={overlay.imageUrl}
                   alt="页面贴图"
                   draggable={false}
-                  className="h-full w-full rounded-md object-contain shadow-xs"
+                  className="h-full w-full rounded-md object-fill shadow-xs"
                 />
               )}
 
@@ -268,11 +313,24 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                     onMouseDown={(e) => e.preventDefault()}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => e.stopPropagation()}
-                    className={`absolute right-0 z-40 flex items-center gap-1 rounded-lg border border-stone-200/90 bg-white/95 px-1.5 py-1 text-[11px] shadow-md backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95 ${
+                    className={`absolute right-0 z-40 flex items-center gap-1 whitespace-nowrap rounded-lg border border-stone-200/90 bg-white/95 px-1.5 py-1 text-[11px] shadow-md backdrop-blur-md dark:border-slate-700 dark:bg-slate-900/95 ${
                       toolbarBelow ? '-bottom-9' : '-top-9'
                     }`}
                   >
-                    <span className="px-1 text-[10px] text-stone-400">拖拽移动 · 拉角缩放</span>
+                    <span className="px-1 text-[10px] text-stone-400">
+                      自由拉伸 · Shift 等比
+                    </span>
+                    {overlay.aspectRatio && (
+                      <button
+                        type="button"
+                        onClick={() => resetImageAspectRatio(overlay)}
+                        title="恢复图片原始宽高比"
+                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-medium text-stone-600 hover:bg-indigo-50 hover:text-indigo-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        原比例
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onDeleteOverlay(overlay.id)}
@@ -283,7 +341,7 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                     </button>
                   </div>
 
-                  {/* Corner resize handles */}
+                  {/* 4 Corner resize handles (free resize; hold Shift for aspect-ratio lock) */}
                   {(['nw', 'ne', 'sw', 'se'] as const).map((corner) => {
                     const posClass =
                       corner === 'nw'
@@ -297,10 +355,33 @@ export const SlideOverlayLayer: React.FC<SlideOverlayLayerProps> = ({
                       <div
                         key={corner}
                         onPointerDown={(e) => startResizeImage(e, overlay, corner)}
+                        title="自由拖拽缩放（按住 Shift 锁定等比）"
                         className={`absolute z-30 h-3 w-3 rounded-xs border-2 border-indigo-600 bg-white shadow-xs ${posClass}`}
                       />
                     );
                   })}
+
+                  {/* 4 Edge resize handles (independent horizontal / vertical stretching) */}
+                  <div
+                    onPointerDown={(e) => startResizeImage(e, overlay, 'n')}
+                    title="上下拉伸高度"
+                    className="absolute -top-1.5 left-1/2 z-30 h-2.5 w-6 -translate-x-1/2 cursor-ns-resize rounded-full border border-indigo-600 bg-white shadow-xs"
+                  />
+                  <div
+                    onPointerDown={(e) => startResizeImage(e, overlay, 's')}
+                    title="上下拉伸高度"
+                    className="absolute -bottom-1.5 left-1/2 z-30 h-2.5 w-6 -translate-x-1/2 cursor-ns-resize rounded-full border border-indigo-600 bg-white shadow-xs"
+                  />
+                  <div
+                    onPointerDown={(e) => startResizeImage(e, overlay, 'w')}
+                    title="左右拉伸宽度"
+                    className="absolute top-1/2 -left-1.5 z-30 h-6 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-indigo-600 bg-white shadow-xs"
+                  />
+                  <div
+                    onPointerDown={(e) => startResizeImage(e, overlay, 'e')}
+                    title="左右拉伸宽度"
+                    className="absolute top-1/2 -right-1.5 z-30 h-6 w-2.5 -translate-y-1/2 cursor-ew-resize rounded-full border border-indigo-600 bg-white shadow-xs"
+                  />
                 </>
               )}
             </div>
